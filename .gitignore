@@ -1,0 +1,7 @@
+.webview2/
+tests/tmp/
+tests/tmp-*/
+*.log
+findfast-index.json
+received/
+node_modules/
