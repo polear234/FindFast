@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.2.0
+
+- 新增索引持久化：建立索引后写入 `findfast-index.json`（`FINDFAST_INDEX` 可配置），服务启动自动加载；索引文件自身不进入扫描结果。
+- 新增增量重建：`POST /api/index` 支持 `incremental: true`，同路径、同大小、同文本分类复用缓存文本，响应返回 `reused` / `read`；大小变化文件重新读取。
+- 健康检查新增 `loaded_from_disk`、`saved`、`saved_at`、`index_path`、`reused`、`read`、`save_error`、`load_error` 字段。
+- 损坏/不兼容的索引文件不会阻止启动：`load_error` 上报错误并保持未索引状态。
+- UI 增加“增量重建”复选框、索引文件与保存状态显示、重启加载提示。
+- smoke 测试扩展：重启加载、增量复用、大小变化重读、全量重建、损坏索引回退；CBE 与解释器双模式通过，UI 体检保持 100/100。
+
+## 0.1.0
+
+- 首个里程碑：本地文件名与内容搜索工作台。
+- 新增 `GET /api/health`、`POST /api/index`、`POST /api/search`、`POST /api/preview`。
+- 索引记录路径、相对路径、扩展名、大小和文本内容；忽略 `.git`、`node_modules`、`dist`、`build`、`.webview2`、`__pycache__` 等目录。
+- 支持文件名/内容/全部三种搜索模式、扩展名筛选、limit、大小写不敏感与中文内容搜索；内容命中返回行号与片段。
+- 二进制扩展名只进入文件名索引；默认跳过超过 1 MB 的文件；预览返回命中行附近上下文。
+- 新增 App Craft Pro V3.0 本地工作台 UI（双主题、液态玻璃、原位缩放详情、飞珠与完成礼），体检 100/100。
+- 新增 `tests/smoke.mjs`：CBE 与解释器两种模式均通过，覆盖索引统计、搜索、筛选、预览与错误路径。

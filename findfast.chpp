@@ -1,0 +1,600 @@
+// FindFast —— 本地文件名与内容搜索
+//
+// 运行：
+//   chpp run findfast.chpp
+//   chpp cbe findfast.chpp -o findfast.exe
+//   打开 http://localhost:8791
+//
+// 环境变量：
+//   FINDFAST_PORT   监听端口，默认 8791
+//   FINDFAST_UI     UI 目录，默认 ui
+//   FINDFAST_ROOT   默认搜索根目录，默认 .
+
+import "server"
+import "json"
+import "fs"
+import "os"
+
+const APP_VERSION = "0.2.0"
+const DEFAULT_PORT = 8791
+const DEFAULT_MAX_SIZE = 1048576
+const DEFAULT_INDEX_FILE = "findfast-index.json"
+
+make STATE = {
+    "root": "",
+    "files": [],
+    "built": false,
+    "skipped": 0,
+    "binary": 0,
+    "errors": 0,
+    "took_ms": 0,
+    "reused": 0,
+    "read": 0,
+    "loaded_from_disk": false,
+    "saved_at": 0,
+    "saved": false,
+    "save_error": "",
+    "load_error": ""
+}
+
+fn envText(name, fallback) {
+    make v = os.getenv(name)
+    if len(v) == 0 {
+        return fallback
+    }
+    return v
+}
+
+fn defaultRoot() {
+    return envText("FINDFAST_ROOT", ".")
+}
+
+fn indexPath() {
+    return envText("FINDFAST_INDEX", DEFAULT_INDEX_FILE)
+}
+
+fn intOr(v, fallback) {
+    if v == nil {
+        return fallback
+    }
+    try {
+        return int(v)
+    } catch (e) {
+        return fallback
+    }
+}
+
+fn apiOk(data) {
+    return {
+        "status": 200,
+        "headers": {"Content-Type": "application/json; charset=utf-8"},
+        "body": json.stringify(data)
+    }
+}
+
+fn apiErr(status, message) {
+    return {
+        "status": status,
+        "headers": {"Content-Type": "application/json; charset=utf-8"},
+        "body": json.stringify({"ok": false, "error": message})
+    }
+}
+
+fn parseBody(ctx) {
+    make b = ctx["body"]
+    if b == nil || len(str(b)) == 0 {
+        return nil
+    }
+    try {
+        return json.parse(str(b))
+    } catch (e) {
+        return nil
+    }
+}
+
+fn textField(obj, key) {
+    make v = obj[key]
+    if v == nil {
+        return ""
+    }
+    return str(v)
+}
+
+fn ignoredDir(name) {
+    make low = str(name).lower()
+    return low == ".git" || low == "node_modules" || low == "dist" || low == "build" || low == ".findfast" || low == ".webview2" || low == "__pycache__" || low == ".cache" || low == "target" || low == ".venv"
+}
+
+fn binaryExt(ext) {
+    make low = str(ext).lower()
+    if len(low) > 0 && low[0] == "." {
+        low = low[1:]
+    }
+    make list = ["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf", "zip", "gz", "tgz", "7z", "rar", "exe", "dll", "so", "dylib", "bin", "chm", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "mov", "avi", "sqlite", "db", "class", "jar", "apk", "wasm"]
+    return list.contains(low)
+}
+
+fn walkFiles(dir, rel, out, stats, maxSize, oldMap, incremental) {
+    make names = fs.list(dir)
+    for name in names {
+        make childRel = name
+        if len(rel) > 0 {
+            childRel = rel + "/" + name
+        }
+        make full = fs.join(dir, name)
+        if fs.isDir(full) {
+            if !ignoredDir(name) {
+                walkFiles(full, childRel, out, stats, maxSize, oldMap, incremental)
+            }
+        } else if fs.abs(full) != fs.abs(indexPath()) {
+            make size = 0
+            make okSize = true
+            try {
+                size = fs.size(full)
+            } catch (e) {
+                okSize = false
+                stats["errors"] = stats["errors"] + 1
+            }
+            if okSize {
+                if size > maxSize {
+                    stats["skipped"] = stats["skipped"] + 1
+                } else {
+                    make ext = fs.ext(name).lower()
+                    if len(ext) > 0 && ext[0] == "." {
+                        ext = ext[1:]
+                    }
+                    make textOK = !binaryExt(ext)
+                    make old = nil
+                    if incremental {
+                        old = oldMap[str(full)]
+                    }
+                    make reuse = false
+                    if old != nil {
+                        if intOr(old["size"], -1) == size {
+                            if old["text_ok"] == textOK {
+                                reuse = true
+                            }
+                        }
+                    }
+                    make text = ""
+                    if reuse {
+                        text = str(old["text"])
+                        stats["reused"] = stats["reused"] + 1
+                    } else if textOK {
+                        stats["read"] = stats["read"] + 1
+                        try {
+                            text = fs.read(full)
+                        } catch (e) {
+                            textOK = false
+                            stats["errors"] = stats["errors"] + 1
+                        }
+                    }
+                    if !textOK {
+                        stats["binary"] = stats["binary"] + 1
+                    }
+                    out.push({
+                        "path": full,
+                        "rel": childRel,
+                        "name": name,
+                        "ext": ext,
+                        "size": size,
+                        "text": text,
+                        "text_ok": textOK
+                    })
+                }
+            }
+        }
+    }
+}
+
+fn saveIndex() {
+    make path = indexPath()
+    make dir = fs.dir(path)
+    try {
+        if len(dir) > 0 && dir != "." {
+            fs.mkdir(dir)
+        }
+        make doc = {
+            "version": 1,
+            "root": STATE["root"],
+            "saved_at": now(),
+            "files": STATE["files"],
+            "skipped": STATE["skipped"],
+            "binary": STATE["binary"],
+            "errors": STATE["errors"],
+            "took_ms": STATE["took_ms"]
+        }
+        fs.write(path, json.stringify(doc))
+        STATE["saved_at"] = doc["saved_at"]
+        STATE["saved"] = true
+        STATE["save_error"] = ""
+        return true
+    } catch (e) {
+        STATE["saved"] = false
+        STATE["save_error"] = str(e)
+        return false
+    }
+}
+
+fn loadSavedIndex() {
+    STATE["loaded_from_disk"] = false
+    STATE["load_error"] = ""
+    make path = indexPath()
+    if fs.exists(path) && !fs.isDir(path) {
+        try {
+            make doc = json.parse(fs.read(path))
+            if doc["version"] != 1 {
+                throw "索引文件版本不支持"
+            }
+            if doc["root"] == nil || doc["files"] == nil || type(doc["files"]) != "ARRAY" {
+                throw "索引文件缺少 root 或 files"
+            }
+            STATE["root"] = str(doc["root"])
+            STATE["files"] = doc["files"]
+            STATE["skipped"] = intOr(doc["skipped"], 0)
+            STATE["binary"] = intOr(doc["binary"], 0)
+            STATE["errors"] = intOr(doc["errors"], 0)
+            STATE["took_ms"] = intOr(doc["took_ms"], 0)
+            STATE["saved_at"] = doc["saved_at"]
+            STATE["built"] = true
+            STATE["loaded_from_disk"] = true
+            STATE["saved"] = true
+            STATE["reused"] = 0
+            STATE["read"] = 0
+        } catch (e) {
+            STATE["load_error"] = str(e)
+            STATE["built"] = false
+            STATE["files"] = []
+        }
+    }
+}
+
+fn buildIndex(root, maxSize, incremental) {
+    if type(root) != "STRING" || len(str(root)) == 0 {
+        throw "搜索目录不能为空"
+    }
+    if !fs.exists(root) || !fs.isDir(root) {
+        throw "目录不存在或不是文件夹: " + str(root)
+    }
+    make absRoot = fs.abs(root)
+    make entries = []
+    make stats = {"skipped": 0, "binary": 0, "errors": 0, "reused": 0, "read": 0}
+    make oldMap = json.parse("{}")
+    if incremental && STATE["built"] == true {
+        for e in STATE["files"] {
+            oldMap[str(e["path"])] = e
+        }
+    }
+    make t0 = now()
+    walkFiles(absRoot, "", entries, stats, maxSize, oldMap, incremental)
+    make took = (now() - t0) * 1000
+    make searchable = 0
+    make totalBytes = 0
+    for e in entries {
+        totalBytes = totalBytes + e["size"]
+        if e["text_ok"] {
+            searchable = searchable + 1
+        }
+    }
+    STATE["root"] = absRoot
+    STATE["files"] = entries
+    STATE["built"] = true
+    STATE["skipped"] = stats["skipped"]
+    STATE["binary"] = stats["binary"]
+    STATE["errors"] = stats["errors"]
+    STATE["took_ms"] = took
+    STATE["reused"] = stats["reused"]
+    STATE["read"] = stats["read"]
+    STATE["loaded_from_disk"] = false
+    STATE["load_error"] = ""
+    saveIndex()
+    return {
+        "ok": true,
+        "root": absRoot,
+        "files": len(entries),
+        "searchable": searchable,
+        "skipped": stats["skipped"],
+        "binary": stats["binary"],
+        "errors": stats["errors"],
+        "bytes": totalBytes,
+        "took_ms": took,
+        "reused": stats["reused"],
+        "read": stats["read"],
+        "saved": STATE["saved"],
+        "save_error": STATE["save_error"],
+        "index_path": fs.abs(indexPath()),
+        "saved_at": STATE["saved_at"]
+    }
+}
+
+fn lineNumberAt(text, idx) {
+    make line = 1
+    make i = 0
+    while i < idx && i < len(text) {
+        if text[i] == "\n" {
+            line = line + 1
+        }
+        i = i + 1
+    }
+    return line
+}
+
+fn snippetAt(text, idx, needleLen) {
+    make start = idx
+    while start > 0 && text[start - 1] != "\n" {
+        start = start - 1
+    }
+    make end = idx
+    while end < len(text) && text[end] != "\n" {
+        end = end + 1
+    }
+    make lineText = text[start:end].trim()
+    if len(lineText) <= 160 {
+        return lineText
+    }
+    make rel = idx - start
+    make winFrom = rel - 60
+    if winFrom < 0 {
+        winFrom = 0
+    }
+    make to = rel + needleLen + 60
+    if to > len(lineText) {
+        to = len(lineText)
+    }
+    make out = lineText[winFrom:to]
+    if winFrom > 0 {
+        out = "…" + out
+    }
+    if to < len(lineText) {
+        out = out + "…"
+    }
+    return out
+}
+
+fn searchIndex(query, mode, ext, limit) {
+    if STATE["built"] != true {
+        throw "还没有索引，请先选择一个目录并建立索引"
+    }
+    make q = str(query).trim().lower()
+    make m = str(mode).trim().lower()
+    if len(m) == 0 {
+        m = "all"
+    }
+    if m != "all" && m != "name" && m != "content" {
+        throw "搜索模式只能是 all / name / content"
+    }
+    make filterExt = str(ext).trim().lower()
+    if len(filterExt) > 0 && filterExt[0] == "." {
+        filterExt = filterExt[1:]
+    }
+    make maxResults = 100
+    if limit > 0 {
+        maxResults = limit
+    }
+    if maxResults > 500 {
+        maxResults = 500
+    }
+    make results = []
+    make total = 0
+    for e in STATE["files"] {
+        make passExt = true
+        if len(filterExt) > 0 && str(e["ext"]) != filterExt {
+            passExt = false
+        }
+        if passExt {
+            make kind = ""
+            make lineNo = 0
+            make snippet = str(e["rel"])
+            if len(q) == 0 {
+                kind = "file"
+            } else if m != "content" && str(e["rel"]).lower().contains(q) {
+                kind = "name"
+            } else if m != "name" && e["text_ok"] == true {
+                make idx = str(e["text"]).lower().indexOf(q)
+                if idx >= 0 {
+                    kind = "content"
+                    lineNo = lineNumberAt(str(e["text"]), idx)
+                    snippet = snippetAt(str(e["text"]), idx, len(q))
+                }
+            }
+            if len(kind) > 0 {
+                total = total + 1
+                if len(results) < maxResults {
+                    results.push({
+                        "path": str(e["path"]),
+                        "rel": str(e["rel"]),
+                        "name": str(e["name"]),
+                        "ext": str(e["ext"]),
+                        "size": e["size"],
+                        "kind": kind,
+                        "line": lineNo,
+                        "snippet": snippet
+                    })
+                }
+            }
+        }
+    }
+    return {
+        "ok": true,
+        "query": q,
+        "mode": m,
+        "ext": filterExt,
+        "root": STATE["root"],
+        "total": total,
+        "returned": len(results),
+        "results": results
+    }
+}
+
+fn previewFile(path, lineNo) {
+    if STATE["built"] != true {
+        throw "还没有索引"
+    }
+    make found = nil
+    for e in STATE["files"] {
+        if str(e["path"]) == str(path) {
+            found = e
+        }
+    }
+    if found == nil {
+        throw "文件不在当前索引中: " + str(path)
+    }
+    if found["text_ok"] != true {
+        throw "二进制文件不提供文本预览"
+    }
+    make lines = str(found["text"]).split("\n")
+    make total = len(lines)
+    make center = 1
+    if lineNo > 0 {
+        center = lineNo
+    }
+    make start = center - 6
+    if start < 1 {
+        start = 1
+    }
+    make end = center + 6
+    if end > total {
+        end = total
+    }
+    make out = []
+    make i = start
+    while i <= end {
+        out.push({"n": i, "text": lines[i - 1]})
+        i = i + 1
+    }
+    return {
+        "ok": true,
+        "path": str(found["path"]),
+        "rel": str(found["rel"]),
+        "line": center,
+        "total_lines": total,
+        "lines": out
+    }
+}
+
+server.getx("/api/health", fn(ctx) {
+    make searchable = 0
+    for e in STATE["files"] {
+        if e["text_ok"] == true {
+            searchable = searchable + 1
+        }
+    }
+    return apiOk({
+        "ok": true,
+        "app": "findfast",
+        "version": APP_VERSION,
+        "root": fs.abs(defaultRoot()),
+        "indexed": STATE["built"],
+        "index_root": STATE["root"],
+        "files": len(STATE["files"]),
+        "searchable": searchable,
+        "skipped": STATE["skipped"],
+        "binary": STATE["binary"],
+        "errors": STATE["errors"],
+        "took_ms": STATE["took_ms"],
+        "reused": STATE["reused"],
+        "read": STATE["read"],
+        "loaded_from_disk": STATE["loaded_from_disk"],
+        "saved": STATE["saved"],
+        "save_error": STATE["save_error"],
+        "load_error": STATE["load_error"],
+        "saved_at": STATE["saved_at"],
+        "index_path": fs.abs(indexPath())
+    })
+})
+
+server.postx("/api/index", fn(ctx) {
+    make body = parseBody(ctx)
+    if body == nil {
+        return apiErr(400, "请求体不是合法 JSON")
+    }
+    make root = textField(body, "root")
+    if len(root) == 0 {
+        root = defaultRoot()
+    }
+    make maxSize = DEFAULT_MAX_SIZE
+    if body["max_size"] != nil {
+        try {
+            maxSize = int(body["max_size"])
+        } catch (e) {
+            return apiErr(400, "max_size 必须是整数")
+        }
+    }
+    if maxSize < 64 {
+        maxSize = 64
+    }
+    if maxSize > 33554432 {
+        maxSize = 33554432
+    }
+    make incremental = false
+    if body["incremental"] != nil {
+        try {
+            incremental = bool(body["incremental"])
+        } catch (e) {
+            return apiErr(400, "incremental 必须是布尔值")
+        }
+    }
+    try {
+        return apiOk(buildIndex(root, maxSize, incremental))
+    } catch (e) {
+        return apiErr(500, str(e))
+    }
+})
+
+server.postx("/api/search", fn(ctx) {
+    make body = parseBody(ctx)
+    if body == nil {
+        return apiErr(400, "请求体不是合法 JSON")
+    }
+    make limit = 100
+    if body["limit"] != nil {
+        try {
+            limit = int(body["limit"])
+        } catch (e) {
+            return apiErr(400, "limit 必须是整数")
+        }
+    }
+    try {
+        make out = searchIndex(textField(body, "q"), textField(body, "mode"), textField(body, "ext"), limit)
+        return apiOk(out)
+    } catch (e) {
+        return apiErr(500, str(e))
+    }
+})
+
+server.postx("/api/preview", fn(ctx) {
+    make body = parseBody(ctx)
+    if body == nil {
+        return apiErr(400, "请求体不是合法 JSON")
+    }
+    make lineNo = 1
+    if body["line"] != nil {
+        try {
+            lineNo = int(body["line"])
+        } catch (e) {
+            lineNo = 1
+        }
+    }
+    try {
+        return apiOk(previewFile(textField(body, "path"), lineNo))
+    } catch (e) {
+        return apiErr(500, str(e))
+    }
+})
+
+make port = DEFAULT_PORT
+make portText = os.getenv("FINDFAST_PORT")
+if len(portText) > 0 {
+    port = int(portText)
+}
+make uiDir = envText("FINDFAST_UI", "ui")
+loadSavedIndex()
+if STATE["load_error"] != "" {
+    print("索引文件加载失败：" + STATE["load_error"])
+}
+if STATE["built"] == true && STATE["loaded_from_disk"] == true {
+    print("已从磁盘加载索引：" + STATE["root"] + "（" + str(len(STATE["files"])) + " 个文件）")
+}
+print("findfast " + APP_VERSION)
+print("打开 http://localhost:" + str(port))
+server.serve(port, uiDir)

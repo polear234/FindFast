@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>FindFast · 本地文件搜索</title>
+<style>
+:root {
+  --font-sans: "Noto Sans SC", "Source Han Sans SC", sans-serif;
+  --sat: env(safe-area-inset-top, 14px);
+  --sab: env(safe-area-inset-bottom, 16px);
+  --ambient-light-field:
+    radial-gradient(58% 64% at 18% 20%, rgba(56, 152, 255, 0.30) 0%, transparent 62%),
+    radial-gradient(54% 58% at 84% 22%, rgba(255, 166, 108, 0.26) 0%, transparent 60%),
+    radial-gradient(58% 60% at 52% 86%, rgba(36, 200, 150, 0.28) 0%, transparent 64%),
+    radial-gradient(46% 52% at 88% 82%, rgba(138, 122, 248, 0.16) 0%, transparent 58%),
+    #DCE7F5;
+  --ink-primary: #0B1320;
+  --ink-secondary: #475569;
+  --ink-muted: #64748B;
+  --glass-neutral-bg: linear-gradient(154deg, rgba(255,255,255,0.68) 0%, rgba(240,248,255,0.32) 52%, rgba(255,255,255,0.56) 100%);
+  --glass-rim: rgba(255, 255, 255, 0.94);
+  --glass-bevel: inset 0 1.6px 0 rgba(255, 255, 255, 0.98), inset 1.4px 0 0 rgba(255, 255, 255, 0.85);
+  --glass-caustic-blue: 0 20px 44px -14px rgba(14, 165, 233, 0.24), 0 6px 16px rgba(10, 28, 64, 0.08);
+  --glass-caustic-emerald: 0 22px 48px -14px rgba(16, 185, 129, 0.26), 0 6px 16px rgba(10, 28, 64, 0.08);
+  --glass-caustic-amber: 0 22px 48px -14px rgba(245, 158, 11, 0.24), 0 6px 16px rgba(10, 28, 64, 0.08);
+  --glass-hero-emerald: radial-gradient(85% 90% at 24% 24%, rgba(52, 211, 153, 0.24) 0%, transparent 72%), var(--glass-neutral-bg);
+  --glass-hero-amber: radial-gradient(85% 90% at 78% 24%, rgba(251, 146, 60, 0.22) 0%, transparent 72%), var(--glass-neutral-bg);
+  --r-outer: 28px;
+  --pad-card: 10px;
+  --r-inner: calc(var(--r-outer) - var(--pad-card));
+  --surface-sheet: rgba(244, 249, 255, 0.92);
+  --surface-input: rgba(255, 255, 255, 0.72);
+  --border-subtle: rgba(15, 23, 42, 0.10);
+  --accent: #0F766E;
+  --accent-strong: #065F46;
+  --danger: #B91C1C;
+  --warn: #B45309;
+}
+[data-theme="dark"] {
+  --ambient-light-field:
+    radial-gradient(56% 62% at 20% 22%, rgba(14, 165, 233, 0.16) 0%, transparent 64%),
+    radial-gradient(52% 58% at 82% 76%, rgba(16, 185, 129, 0.13) 0%, transparent 64%),
+    #0A0D12;
+  --ink-primary: #F8FAFC;
+  --ink-secondary: #94A3B8;
+  --ink-muted: #64748B;
+  --glass-neutral-bg: linear-gradient(154deg, rgba(255,255,255,0.09) 0%, rgba(20,26,38,0.62) 52%, rgba(255,255,255,0.05) 100%);
+  --glass-rim: rgba(255, 255, 255, 0.18);
+  --glass-bevel: inset 0 1.4px 0 rgba(255, 255, 255, 0.28), inset 1px 0 0 rgba(255, 255, 255, 0.16);
+  --glass-caustic-blue: 0 24px 56px -14px rgba(0, 0, 0, 0.65), 0 10px 26px -8px rgba(14, 165, 233, 0.22);
+  --glass-caustic-emerald: 0 24px 56px -14px rgba(0, 0, 0, 0.65), 0 10px 26px -8px rgba(16, 185, 129, 0.24);
+  --glass-caustic-amber: 0 24px 56px -14px rgba(0, 0, 0, 0.65), 0 10px 26px -8px rgba(245, 158, 11, 0.22);
+  --surface-sheet: rgba(16, 20, 29, 0.94);
+  --surface-input: rgba(255, 255, 255, 0.06);
+  --border-subtle: rgba(255, 255, 255, 0.12);
+  --accent: #5EEAD4;
+  --accent-strong: #99F6E4;
+  --danger: #FCA5A5;
+  --warn: #FCD34D;
+}
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+html { height: 100%; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -webkit-text-size-adjust: 100%; }
+body {
+  min-height: 100dvh;
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overscroll-behavior: none;
+  color: var(--ink-primary);
+  background: var(--ambient-light-field);
+  transition: background 300ms ease, color 300ms ease;
+}
+button, a, nav, header, [role="button"], [role="tab"] {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+input, textarea, select {
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink-primary);
+  background: var(--surface-input);
+  border: 1px solid var(--border-subtle);
+  outline: none;
+}
+input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(15, 118, 110, 0.12); }
+.scroll-contain { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.tap-target { min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.pressable { transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease, box-shadow 180ms ease; }
+.pressable:active { transform: scale(0.96); opacity: 0.88; }
+.selectable-body { -webkit-user-select: text; user-select: text; }
+
+/* 1 秒棱镜聚光开屏 */
+.launch-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(42% 48% at 50% 50%, rgba(255,255,255,0.72), transparent 68%),
+    radial-gradient(58% 64% at 24% 28%, rgba(56, 152, 255, 0.30), transparent 62%),
+    radial-gradient(54% 58% at 80% 74%, rgba(16, 185, 129, 0.24), transparent 64%),
+    #DCE7F5;
+  transition: opacity 360ms ease, visibility 360ms ease;
+}
+.launch-splash.is-gone { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-prism {
+  width: 148px;
+  height: 148px;
+  border-radius: 38px;
+  background: conic-gradient(from 140deg, rgba(255,255,255,0.92), rgba(56,152,255,0.34), rgba(255,255,255,0.86), rgba(16,185,129,0.30), rgba(255,255,255,0.92));
+  box-shadow: inset 0 2px 0 rgba(255,255,255,0.95), 0 26px 60px -16px rgba(16,185,129,0.34);
+  animation: prismTurn 900ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  position: relative;
+}
+.splash-prism::after {
+  content: "";
+  position: absolute;
+  inset: 22px;
+  border-radius: 22px;
+  border: 1.5px solid rgba(255,255,255,0.72);
+  background: linear-gradient(154deg, rgba(255,255,255,0.34), rgba(255,255,255,0.06));
+  backdrop-filter: blur(18px);
+}
+.splash-brand { position: absolute; margin-top: 200px; font-size: 15px; letter-spacing: 0.26em; color: #1E293B; font-weight: 600; }
+@keyframes prismTurn { from { transform: scale(0.72) rotate(-14deg); opacity: 0; filter: blur(8px); } to { transform: scale(1) rotate(0); opacity: 1; filter: blur(0); } }
+
+/* 桌面 Mica 工作台 */
+.desktop-workbench { height: 100dvh; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 0; overflow: hidden; }
+.sidebar {
+  height: 100dvh;
+  padding: calc(24px + var(--sat)) 16px calc(20px + var(--sab));
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.54), rgba(240,248,255,0.22));
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-right: 1px solid rgba(255,255,255,0.62);
+  box-shadow: inset -1px 0 0 rgba(255,255,255,0.5);
+  z-index: 2;
+}
+[data-theme="dark"] .sidebar { background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(15,20,30,0.34)); border-right-color: rgba(255,255,255,0.10); box-shadow: inset -1px 0 0 rgba(255,255,255,0.08); }
+.brand { display: flex; align-items: center; gap: 12px; padding: 6px 8px 18px; }
+.brand-mark { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; background: linear-gradient(154deg, rgba(255,255,255,0.82), rgba(255,255,255,0.28)); border: 1px solid rgba(255,255,255,0.9); box-shadow: inset 0 1.5px 0 rgba(255,255,255,0.98), 0 10px 22px -10px rgba(14,165,233,0.34); }
+[data-theme="dark"] .brand-mark { background: linear-gradient(154deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)); border-color: rgba(255,255,255,0.18); box-shadow: inset 0 1.4px 0 rgba(255,255,255,0.28), 0 10px 22px -10px rgba(0,0,0,0.6); }
+.brand-name { font-size: 17px; font-weight: 700; letter-spacing: 0.01em; }
+.brand-sub { font-size: 11px; color: var(--ink-muted); margin-top: 2px; letter-spacing: 0.08em; }
+.nav-section-label { padding: 0 10px 8px; font-size: 11px; letter-spacing: 0.14em; color: var(--ink-muted); }
+.nav-list { display: flex; flex-direction: column; gap: 6px; }
+.nav-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--ink-secondary);
+  border-radius: 16px;
+  padding: 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  cursor: pointer;
+  text-align: left;
+}
+.nav-item.active { color: var(--ink-primary); background: linear-gradient(154deg, rgba(255,255,255,0.74), rgba(255,255,255,0.28)); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.95), 0 10px 24px -16px rgba(16,185,129,0.42); }
+[data-theme="dark"] .nav-item.active { background: linear-gradient(154deg, rgba(255,255,255,0.12), rgba(255,255,255,0.04)); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.24), 0 10px 24px -16px rgba(0,0,0,0.6); }
+.nav-item:hover { color: var(--ink-primary); }
+.nav-item svg { width: 18px; height: 18px; flex: 0 0 18px; }
+.sidebar-foot { margin-top: auto; padding: 14px 10px 0; border-top: 1px solid rgba(15,23,42,0.08); font-size: 12px; color: var(--ink-muted); line-height: 1.7; }
+[data-theme="dark"] .sidebar-foot { border-top-color: rgba(255,255,255,0.10); }
+.workspace { min-width: 0; height: 100dvh; display: flex; flex-direction: column; }
+.topbar {
+  min-height: 72px;
+  padding: calc(14px + var(--sat)) 32px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid rgba(255,255,255,0.44);
+  background: linear-gradient(180deg, rgba(255,255,255,0.36), rgba(255,255,255,0.08));
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+}
+[data-theme="dark"] .topbar { border-bottom-color: rgba(255,255,255,0.10); background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02)); }
+.topbar-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.topbar-title h1 { font-size: 18px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-sub { color: var(--ink-muted); font-size: 12px; margin-top: 2px; }
+.topbar-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+.status-pill { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; border-radius: 999px; font-size: 12px; color: var(--ink-secondary); background: rgba(255,255,255,0.42); border: 1px solid rgba(255,255,255,0.66); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.86); }
+[data-theme="dark"] .status-pill { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.18); }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #10B981; box-shadow: 0 0 0 4px rgba(16,185,129,0.14); }
+.status-dot.error { background: #EF4444; box-shadow: 0 0 0 4px rgba(239,68,68,0.14); }
+.icon-btn { border: 1px solid rgba(255,255,255,0.66); background: rgba(255,255,255,0.36); color: var(--ink-primary); border-radius: 14px; padding: 0 12px; height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; font-size: 13px; cursor: pointer; box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.82); }
+[data-theme="dark"] .icon-btn { background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.14); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.18); }
+.icon-btn svg { width: 16px; height: 16px; }
+.main-scroll { flex: 1; overflow-y: auto; padding: 26px 32px calc(40px + var(--sab)); overscroll-behavior: contain; }
+.content-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+.eyebrow { font-size: 11px; letter-spacing: 0.18em; color: var(--ink-muted); margin-bottom: 6px; }
+.content-head h2 { font-size: 26px; line-height: 1.2; letter-spacing: -0.02em; }
+.content-head p { color: var(--ink-secondary); font-size: 13px; margin-top: 7px; }
+.store-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.85fr); gap: 20px; align-items: start; }
+.column-left, .column-right { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.prism-glass-card {
+  border-radius: var(--r-outer);
+  padding: var(--pad-card);
+  background: var(--glass-neutral-bg);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1.4px solid var(--glass-rim);
+  box-shadow: var(--glass-bevel), var(--glass-caustic-blue);
+  position: relative;
+}
+.prism-glass-inner { border-radius: var(--r-inner); }
+@supports (corner-shape: squircle) { .prism-glass-card, .prism-glass-inner { corner-shape: squircle; } }
+.hero-card { box-shadow: var(--glass-bevel), var(--glass-caustic-amber); background: var(--glass-hero-amber); }
+.hero-emerald { background: var(--glass-hero-emerald); box-shadow: var(--glass-bevel), var(--glass-caustic-emerald); }
+.card-inner { padding: 20px; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.card-title { font-size: 15px; font-weight: 650; letter-spacing: 0.01em; }
+.card-kicker { font-size: 11px; color: var(--ink-muted); letter-spacing: 0.12em; margin-bottom: 4px; }
+.card-note { font-size: 12px; color: var(--ink-muted); line-height: 1.6; }
+.field-label { display: block; font-size: 12px; color: var(--ink-secondary); margin: 0 0 7px 2px; }
+.field { width: 100%; border-radius: 16px; padding: 12px 14px; font-size: 16px; background: var(--surface-input); border: 1px solid var(--border-subtle); box-shadow: inset 0 1px 0 rgba(255,255,255,0.55); }
+[data-theme="dark"] .field { box-shadow: inset 0 1px 0 rgba(255,255,255,0.10); }
+.field-row { display: grid; grid-template-columns: 1fr; gap: 14px; margin-bottom: 16px; }
+.field-with-button { display: flex; align-items: center; gap: 8px; }
+.field-with-button .field { flex: 1; min-width: 0; }
+.field-help { font-size: 11px; color: var(--ink-muted); margin: 6px 2px 0; line-height: 1.5; }
+.action-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn-primary { border: 0; border-radius: 16px; padding: 13px 18px; min-height: 46px; color: #052E2B; background: linear-gradient(154deg, #99F6E4, #34D399); font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: inset 0 1.4px 0 rgba(255,255,255,0.82), 0 14px 28px -14px rgba(16,185,129,0.6); display: inline-flex; align-items: center; gap: 8px; }
+.btn-primary:disabled { opacity: 0.58; cursor: wait; }
+.btn-secondary { border: 1px solid var(--border-subtle); border-radius: 16px; padding: 12px 16px; min-height: 46px; color: var(--ink-primary); background: rgba(255,255,255,0.38); font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+[data-theme="dark"] .btn-secondary { background: rgba(255,255,255,0.06); }
+.btn-secondary:disabled { opacity: 0.58; cursor: wait; }
+.btn-secondary svg, .btn-primary svg { width: 16px; height: 16px; }
+.result-banner { display: flex; align-items: flex-start; gap: 10px; padding: 13px 14px; border-radius: 16px; background: rgba(15,23,42,0.045); border: 1px solid var(--border-subtle); margin-bottom: 14px; min-height: 48px; }
+[data-theme="dark"] .result-banner { background: rgba(255,255,255,0.045); }
+.result-banner.ok { background: rgba(16,185,129,0.10); border-color: rgba(16,185,129,0.24); }
+.result-banner.error { background: rgba(239,68,68,0.09); border-color: rgba(239,68,68,0.22); }
+.result-text { font-size: 13px; line-height: 1.55; color: var(--ink-secondary); overflow-wrap: anywhere; }
+.pkg-list { display: flex; flex-direction: column; gap: 10px; }
+.pkg-card { border-radius: 22px; padding: 8px; cursor: pointer; background: rgba(255,255,255,0.34); border: 1px solid rgba(255,255,255,0.62); box-shadow: inset 0 1px 0 rgba(255,255,255,0.72), 0 12px 26px -20px rgba(14,165,233,0.34); }
+[data-theme="dark"] .pkg-card { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.10); box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 12px 26px -20px rgba(0,0,0,0.6); }
+.pkg-card:hover { border-color: rgba(16,185,129,0.38); }
+.pkg-inner { padding: 14px 15px; border-radius: 14px; }
+.pkg-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.pkg-name { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+.pkg-import { font-size: 11px; color: var(--ink-muted); margin-top: 3px; }
+.pkg-desc { font-size: 12px; line-height: 1.6; color: var(--ink-secondary); margin: 9px 0 8px; }
+.pkg-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 11px; color: var(--ink-muted); margin-bottom: 10px; }
+.pkg-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn-mini { border: 1px solid var(--border-subtle); border-radius: 12px; padding: 8px 12px; min-height: 40px; font-size: 12px; font-weight: 600; cursor: pointer; color: var(--ink-primary); background: rgba(255,255,255,0.42); display: inline-flex; align-items: center; gap: 6px; }
+[data-theme="dark"] .btn-mini { background: rgba(255,255,255,0.06); }
+.btn-mini.primary { border: 0; color: #052E2B; background: linear-gradient(154deg, #99F6E4, #34D399); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.8), 0 10px 20px -12px rgba(16,185,129,0.55); }
+.btn-mini.danger { color: var(--danger); }
+.btn-mini:disabled { opacity: 0.55; cursor: wait; }
+.badge { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.badge.installed { color: var(--accent-strong); background: rgba(16,185,129,0.13); border: 1px solid rgba(16,185,129,0.25); }
+.badge.update { color: var(--warn); background: rgba(245,158,11,0.13); border: 1px solid rgba(245,158,11,0.25); }
+.badge.free { color: var(--ink-muted); background: rgba(15,23,42,0.05); border: 1px solid var(--border-subtle); }
+[data-theme="dark"] .badge.free { background: rgba(255,255,255,0.05); }
+.empty-state { border: 1px dashed var(--border-subtle); border-radius: 16px; padding: 22px 14px; text-align: center; color: var(--ink-muted); font-size: 13px; line-height: 1.7; }
+.status-hero-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.status-hero-value { font-size: 34px; line-height: 1.05; letter-spacing: -0.04em; font-weight: 750; margin: 4px 0 6px; }
+.status-hero-sub { font-size: 12px; color: var(--ink-secondary); line-height: 1.55; }
+.status-stats { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.status-number { font-size: 22px; font-weight: 750; letter-spacing: -0.02em; }
+.status-number-label { font-size: 10px; color: var(--ink-muted); letter-spacing: 0.08em; }
+.wave-cup { position: relative; width: 76px; height: 92px; border-radius: 18px 18px 24px 24px; overflow: hidden; border: 1.4px solid rgba(255,255,255,0.72); background: rgba(255,255,255,0.22); box-shadow: inset 0 1.4px 0 rgba(255,255,255,0.85); flex: 0 0 76px; }
+[data-theme="dark"] .wave-cup { border-color: rgba(255,255,255,0.18); background: rgba(255,255,255,0.05); box-shadow: inset 0 1.2px 0 rgba(255,255,255,0.2); }
+.wave-cup svg { position: absolute; left: -10%; bottom: 0; width: 120%; height: 100%; }
+.wave-cup .wave-back { animation: waveShift 4.8s ease-in-out infinite alternate; }
+.wave-cup .wave-front { animation: waveShift 3.6s ease-in-out infinite alternate-reverse; }
+.wave-cup .meniscus { fill: rgba(16,185,129,0.34); }
+@keyframes waveShift { from { transform: translateX(-8px); } to { transform: translateX(8px); } }
+.done-stamp { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 6px 10px; font-size: 11px; color: var(--accent-strong); background: rgba(16,185,129,0.12); border: 1px solid rgba(16,185,129,0.24); opacity: 0; transform: translateY(4px) scale(0.96); transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.done-stamp.show { opacity: 1; transform: translateY(0) scale(1); }
+.sparkle { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #6EE7B7; pointer-events: none; animation: sparkleBurst 720ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sparkleBurst { 0% { opacity: 1; transform: translate(0,0) scale(0.4); } 100% { opacity: 0; transform: translate(var(--sx), var(--sy)) scale(1.2); } }
+.log-list { display: flex; flex-direction: column; gap: 9px; max-height: 210px; overflow-y: auto; padding-right: 2px; overscroll-behavior: contain; }
+.log-row { display: grid; grid-template-columns: 46px 1fr; gap: 9px; align-items: start; font-size: 12px; line-height: 1.5; color: var(--ink-secondary); }
+.log-time { color: var(--ink-muted); font-size: 11px; padding-top: 1px; }
+.log-msg { overflow-wrap: anywhere; }
+.log-row.error .log-msg { color: var(--danger); }
+.log-row.ok .log-msg { color: var(--accent-strong); }
+.facts-list { display: flex; flex-direction: column; gap: 11px; }
+.fact-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; font-size: 12px; line-height: 1.55; }
+.fact-row span:first-child { color: var(--ink-muted); flex: 0 0 auto; }
+.fact-row span:last-child { color: var(--ink-secondary); text-align: right; overflow-wrap: anywhere; }
+.footer-note { margin-top: 18px; color: var(--ink-muted); font-size: 11px; text-align: right; letter-spacing: 0.02em; }
+.help-panel { display: none; }
+.help-panel.show { display: block; }
+.workbench-panel.hidden { display: none; }
+.help-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.help-step { padding: 18px; border-radius: 18px; background: rgba(255,255,255,0.30); border: 1px solid rgba(255,255,255,0.52); }
+[data-theme="dark"] .help-step { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.10); }
+.help-step-index { font-size: 11px; letter-spacing: 0.14em; color: var(--ink-muted); margin-bottom: 8px; }
+.help-step h3 { font-size: 14px; margin-bottom: 8px; }
+.help-step p { font-size: 12px; line-height: 1.7; color: var(--ink-secondary); }
+
+/* 0.20s 原位缩放 + 零重影详情 */
+.detailShell {
+  position: fixed;
+  top: 24px;
+  left: 24px;
+  width: min(620px, calc(100vw - 48px));
+  z-index: 70;
+  visibility: hidden;
+  transform-origin: top left;
+  transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 210ms ease, opacity 180ms ease;
+  will-change: transform;
+  border-radius: 28px;
+  padding: 10px;
+  background: var(--glass-neutral-bg);
+  backdrop-filter: blur(30px) saturate(190%);
+  -webkit-backdrop-filter: blur(30px) saturate(190%);
+  border: 1.4px solid var(--glass-rim);
+  box-shadow: var(--glass-bevel), 0 30px 70px -18px rgba(15,23,42,0.38);
+}
+.detailShell.is-open { visibility: visible; }
+.detail-inner-content { border-radius: 18px; padding: 22px; background: var(--surface-sheet); opacity: 0; transform: translateY(6px); transition: opacity 110ms ease-out 95ms, transform 140ms cubic-bezier(0.22, 1, 0.36, 1) 95ms; }
+.detailShell.is-open .detail-inner-content { opacity: 1; transform: translateY(0); }
+.detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 16px; }
+.detail-title { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
+.detail-kicker { font-size: 11px; color: var(--ink-muted); letter-spacing: 0.12em; margin-bottom: 4px; }
+.detail-close { border: 1px solid var(--border-subtle); border-radius: 12px; width: 40px; height: 40px; display: grid; place-items: center; background: rgba(255,255,255,0.32); color: var(--ink-primary); cursor: pointer; flex: 0 0 40px; }
+[data-theme="dark"] .detail-close { background: rgba(255,255,255,0.06); }
+.detail-close svg { width: 16px; height: 16px; }
+.detail-body { display: grid; gap: 10px; }
+.detail-line { display: flex; justify-content: space-between; gap: 16px; font-size: 13px; line-height: 1.55; padding: 9px 0; border-bottom: 1px solid var(--border-subtle); }
+.detail-line:last-child { border-bottom: 0; }
+.detail-line span:first-child { color: var(--ink-muted); }
+.detail-line span:last-child { color: var(--ink-primary); text-align: right; overflow-wrap: anywhere; }
+.detail-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.flight-drop { position: fixed; z-index: 80; width: 16px; height: 16px; border-radius: 50%; pointer-events: none; background: radial-gradient(circle at 34% 28%, rgba(255,255,255,0.95), rgba(52,211,153,0.86) 46%, rgba(16,185,129,0.44) 72%, transparent 76%); box-shadow: 0 0 18px rgba(16,185,129,0.54); will-change: transform; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + var(--sab)); transform: translate(-50%, 16px); opacity: 0; pointer-events: none; z-index: 90; padding: 11px 16px; border-radius: 16px; font-size: 13px; color: var(--ink-primary); background: var(--surface-sheet); border: 1px solid var(--glass-rim); box-shadow: var(--glass-bevel), 0 18px 42px -18px rgba(16,185,129,0.5); backdrop-filter: blur(20px); transition: opacity 180ms ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1); }
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 1120px) {
+  .desktop-workbench { grid-template-columns: 190px minmax(0, 1fr); }
+  .main-scroll { padding: 22px 22px calc(34px + var(--sab)); }
+  .topbar { padding-left: 22px; padding-right: 22px; }
+  .store-grid { grid-template-columns: 1fr; }
+  .column-right { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .column-right .prism-glass-card:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 820px) {
+  .desktop-workbench { grid-template-columns: 1fr; }
+  .sidebar { display: none; }
+  .topbar { padding-left: 16px; padding-right: 16px; }
+  .main-scroll { padding: 20px 16px calc(30px + var(--sab)); }
+  .column-right { grid-template-columns: 1fr; }
+  .help-grid { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+</style>
+</head>
+<body>
+<div class="launch-splash" id="launchSplash" aria-hidden="true">
+  <div class="splash-prism"></div>
+  <div class="splash-brand">FINDFAST</div>
+</div>
+
+<div class="desktop-workbench" id="app">
+  <aside class="sidebar" aria-label="主导航">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/><path d="M8 10.5h5"/></svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-name">FindFast</div>
+        <div class="brand-sub">LOCAL FILE SEARCH</div>
+      </div>
+    </div>
+    <div class="nav-section-label">工作台</div>
+    <nav class="nav-list">
+      <button class="nav-item active tap-target" type="button" data-view="search">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+        <span>搜索文件</span>
+      </button>
+      <button class="nav-item tap-target" type="button" data-view="help">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/><path d="M8 8h8M8 12h6"/></svg>
+        <span>使用说明</span>
+      </button>
+    </nav>
+    <div class="sidebar-foot">
+      <div class="status-pill" id="servicePill"><span class="status-dot" id="serviceDot"></span><span id="serviceText">连接本地服务</span></div>
+      <div style="margin-top: 10px; color: var(--ink-secondary);">v<span id="appVersion">0.1.0</span></div>
+    </div>
+  </aside>
+
+  <div class="workspace">
+    <header class="topbar">
+      <div class="topbar-title">
+        <div>
+          <h1 id="pageTitle">文件搜索</h1>
+          <div class="topbar-sub" id="pageSub">索引本地目录，按文件名和内容快速查找</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-btn pressable tap-target" id="themeBtn" type="button" aria-label="切换暗夜模式">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4 7 7 0 0 0 20 14.5Z"/></svg>
+          <span id="themeLabel">暗夜</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="main-scroll scroll-contain">
+      <section class="workbench-panel" id="storePanel">
+        <div class="content-head">
+          <div>
+            <div class="eyebrow">LOCAL FILE SEARCH</div>
+            <h2 id="headline">找到文件，也找到内容里的那一行。</h2>
+            <p id="subline">给一个本地目录建立内存索引，按文件名或内容搜索，结果实时列出。</p>
+          </div>
+        </div>
+        <div class="store-grid">
+          <div class="column-left">
+            <article class="prism-glass-card hero-card">
+              <div class="prism-glass-inner card-inner">
+                <div class="card-head">
+                  <div>
+                    <div class="card-kicker">STEP 01</div>
+                    <div class="card-title">选择目录并建立索引</div>
+                  </div>
+                  <div class="card-note">本地读取 · 不上传</div>
+                </div>
+                <div class="field-row">
+                  <div>
+                    <label class="field-label" for="rootInput">搜索根目录</label>
+                    <div class="field-with-button">
+                      <input class="field selectable-body" id="rootInput" type="text" spellcheck="false" autocomplete="off" placeholder="例如 . 或 C:\path\to\project" />
+                      <button class="btn-secondary pressable tap-target" id="openRepoBtn" type="button">建立索引</button>
+                    </div>
+                    <div class="field-help">忽略 .git、node_modules、dist、build 等目录；单个文件上限 1 MB。</div>
+                    <div class="field-help"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="incrementalInput" /> 增量重建（同路径同大小复用已缓存文本）</label></div>
+                  </div>
+                  <div>
+                    <label class="field-label" for="searchInput">搜索关键词</label>
+                    <input class="field selectable-body" id="searchInput" type="text" spellcheck="false" autocomplete="off" placeholder="输入文件名或文件内容关键词" />
+                    <div class="field-help">输入时自动搜索；支持英文与中文内容，不区分大小写。</div>
+                  </div>
+                </div>
+                <div class="field-row">
+                  <div>
+                    <label class="field-label" for="modeSelect">匹配范围</label>
+                    <select class="field selectable-body" id="modeSelect">
+                      <option value="all">文件名 + 内容</option>
+                      <option value="name">只看文件名</option>
+                      <option value="content">只看内容</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="extInput">扩展名筛选</label>
+                    <input class="field selectable-body" id="extInput" type="text" spellcheck="false" autocomplete="off" placeholder="例如 chpp、md、js（可留空）" />
+                  </div>
+                </div>
+                <div class="action-row">
+                  <button class="btn-primary pressable tap-target" id="refreshBtn" type="button">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                    <span>搜索</span>
+                  </button>
+                  <button class="btn-secondary pressable tap-target" id="updateAllBtn" type="button">
+                    <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16"/><path d="M20 20v-4h-4"/></svg>
+                    <span>重建索引</span>
+                  </button>
+                </div>
+              </div>
+            </article>
+
+            <article class="prism-glass-card">
+              <div class="prism-glass-inner card-inner">
+                <div class="card-head">
+                  <div>
+                    <div class="card-kicker">RESULTS</div>
+                    <div class="card-title" id="listTitle">搜索结果</div>
+                  </div>
+                  <div class="card-note" id="listHint">等待索引</div>
+                </div>
+                <div class="result-banner" id="resultBanner">
+                  <svg class="result-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l2.5 2"/></svg>
+                  <div class="result-text" id="resultText">还没有索引。填写目录后点击“建立索引”。</div>
+                </div>
+                <div class="pkg-list" id="pkgList">
+                  <div class="empty-state">正在准备本地搜索…</div>
+                </div>
+              </div>
+            </article>
+          </div>
+
+          <aside class="column-right">
+            <article class="prism-glass-card hero-emerald" id="statusCard">
+              <div class="prism-glass-inner card-inner">
+                <div class="card-head">
+                  <div>
+                    <div class="card-kicker">INDEX STATE</div>
+                    <div class="card-title" id="statusTitle">准备就绪</div>
+                  </div>
+                  <div class="wave-cup" aria-hidden="true">
+                    <svg viewBox="0 0 80 100" width="56" height="70">
+                      <defs>
+                        <linearGradient id="cupGrad" x1="0" x2="0" y1="0" y2="1">
+                          <stop offset="0" stop-color="rgba(52,211,153,0.22)"/>
+                          <stop offset="1" stop-color="rgba(16,185,129,0.08)"/>
+                        </linearGradient>
+                      </defs>
+                      <path d="M12 18h56l-5 68a8 8 0 0 1-8 7H25a8 8 0 0 1-8-7Z" fill="url(#cupGrad)" stroke="rgba(255,255,255,0.42)"/>
+                      <path class="wave-back meniscus" d="M0 72 Q20 62 40 72 T80 72 V100 H0 Z"></path>
+                      <path class="wave-front meniscus" d="M0 78 Q20 68 40 78 T80 78 V100 H0 Z"></path>
+                    </svg>
+                  </div>
+                </div>
+                <div class="status-hero-top">
+                  <div>
+                    <div class="status-hero-value odometer" id="installedBig">0</div>
+                    <div class="status-hero-sub">个文件已索引</div>
+                  </div>
+                  <div class="status-stats">
+                    <div class="status-number" id="repoCount">0</div>
+                    <div class="status-number-label">可搜索文件</div>
+                  </div>
+                </div>
+                <div class="status-hero-top" style="margin-top: 14px;">
+                  <div class="done-stamp" id="doneStamp">
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4L19 6"/></svg>
+                    <span id="doneStampText">完成于</span>
+                  </div>
+                  <div class="card-note" id="statusNote">本地运行</div>
+                </div>
+              </div>
+            </article>
+
+            <article class="prism-glass-card">
+              <div class="prism-glass-inner card-inner">
+                <div class="card-head">
+                  <div>
+                    <div class="card-kicker">ACTIVITY</div>
+                    <div class="card-title">操作记录</div>
+                  </div>
+                </div>
+                <div class="log-list scroll-contain" id="logList">
+                  <div class="log-row"><span class="log-time">--:--</span><span class="log-msg">等待第一次操作</span></div>
+                </div>
+              </div>
+            </article>
+
+            <article class="prism-glass-card">
+              <div class="prism-glass-inner card-inner">
+                <div class="card-head">
+                  <div>
+                    <div class="card-kicker">LOCAL FACTS</div>
+                    <div class="card-title">本机信息</div>
+                  </div>
+                </div>
+                <div class="facts-list">
+                  <div class="fact-row"><span>当前目录</span><span id="repoFact">未读取</span></div>
+                  <div class="fact-row"><span>索引状态</span><span id="packagesFact">未建立</span></div>
+                  <div class="fact-row"><span>可搜索文件</span><span id="updateFact">0 个</span></div>
+                  <div class="fact-row"><span>索引方式</span><span>磁盘缓存 · 本地读取</span></div>
+                  <div class="fact-row"><span>索引文件</span><span id="indexFact">未保存</span></div>
+                </div>
+              </div>
+            </article>
+          </aside>
+        </div>
+        <div class="footer-note">FindFast · 由 Chronospp 构建的本地搜索工具</div>
+      </section>
+
+      <section class="help-panel" id="helpPanel">
+        <div class="content-head">
+          <div>
+            <div class="eyebrow">GUIDE</div>
+            <h2>三步找到你要的文件。</h2>
+            <p>FindFast 只读取本机目录，索引保存在本机磁盘（findfast-index.json），下次启动自动加载。</p>
+          </div>
+        </div>
+        <div class="help-grid">
+          <div class="help-step">
+            <div class="help-step-index">01 · INDEX</div>
+            <h3>选择本地目录</h3>
+            <p>在“搜索根目录”填入目录路径并点击“建立索引”。.git、node_modules、dist、build 等目录会被忽略，超过 1 MB 的文件跳过；索引会写入本地文件，勾选“增量重建”可复用未变化文件的文本。</p>
+          </div>
+          <div class="help-step">
+            <div class="help-step-index">02 · SEARCH</div>
+            <h3>按名字或内容搜索</h3>
+            <p>输入关键词即可搜索，支持只看文件名、只看内容或两者都看；扩展名筛选可以写成 chpp、md、js，不需要点。</p>
+          </div>
+          <div class="help-step">
+            <div class="help-step-index">03 · PREVIEW</div>
+            <h3>查看命中片段</h3>
+            <p>点击结果卡片打开详情，可看到命中行附近的上下文；文本文件提供行号预览，二进制文件只按文件名命中。</p>
+          </div>
+        </div>
+        <div class="footer-note">FindFast · 由 Chronospp 构建的本地工具</div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<div class="detailShell" id="detailShell" aria-hidden="true">
+  <div class="detail-inner-content">
+    <div class="detail-head">
+      <div>
+        <div class="detail-kicker">MATCH DETAIL</div>
+        <div class="detail-title" id="detailTitle">文件</div>
+      </div>
+      <button class="detail-close pressable tap-target" id="detailClose" type="button" aria-label="关闭详情">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18"/></svg>
+      </button>
+    </div>
+    <div class="detail-body" id="detailBody"></div>
+    <div class="detail-actions" id="detailActions"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const state = {
+  results: [],
+  root: "",
+  built: false,
+  files: 0,
+  searchable: 0,
+  skipped: 0,
+  took: 0,
+  loaded: false,
+  saved: false,
+  reused: 0,
+  indexPath: "",
+  savedAt: 0,
+  detailSource: null,
+  detailPkg: null,
+  busy: false,
+  searchTimer: null
+};
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function nowTime() {
+  const d = new Date();
+  return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+}
+function fmtBytes(n) {
+  const v = Number(n) || 0;
+  if (v < 1024) return v + " B";
+  if (v < 1024 * 1024) return (v / 1024).toFixed(1) + " KB";
+  return (v / 1024 / 1024).toFixed(1) + " MB";
+}
+function log(message, kind = "") {
+  const list = $("logList");
+  const row = document.createElement("div");
+  row.className = "log-row " + kind;
+  const time = document.createElement("span");
+  time.className = "log-time";
+  time.textContent = nowTime();
+  const msg = document.createElement("span");
+  msg.className = "log-msg";
+  msg.textContent = message;
+  row.append(time, msg);
+  list.prepend(row);
+}
+function banner(kind, text) {
+  const el = $("resultBanner");
+  el.className = "result-banner " + (kind || "");
+  $("resultText").textContent = text;
+}
+function toast(text) {
+  const el = $("toast");
+  el.textContent = text;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), 2200);
+}
+function setService(ok, text) {
+  $("serviceDot").className = "status-dot" + (ok ? "" : " error");
+  $("serviceText").textContent = text;
+}
+function markDone(text) {
+  $("doneStampText").textContent = "完成于 " + nowTime() + (text ? " · " + text : "");
+  const stamp = $("doneStamp");
+  stamp.classList.remove("show");
+  void stamp.offsetWidth;
+  stamp.classList.add("show");
+  const card = $("statusCard");
+  if (reducedMotion) return;
+  for (let i = 0; i < 7; i++) {
+    const dot = document.createElement("span");
+    dot.className = "sparkle";
+    const angle = (Math.PI * 2 * i) / 7;
+    const dist = 34 + (i % 2) * 16;
+    dot.style.setProperty("--sx", Math.cos(angle) * dist + "px");
+    dot.style.setProperty("--sy", Math.sin(angle) * dist + "px");
+    dot.style.left = (52 + Math.cos(angle) * 12) + "px";
+    dot.style.top = (62 + Math.sin(angle) * 12) + "px";
+    card.appendChild(dot);
+    setTimeout(() => dot.remove(), 760);
+  }
+}
+function launchDroplet(fromEl, toEl, done) {
+  if (reducedMotion || !fromEl || !toEl) {
+    if (done) done();
+    return;
+  }
+  const a = fromEl.getBoundingClientRect();
+  const b = toEl.getBoundingClientRect();
+  const sx = a.left + a.width / 2, sy = a.top + a.height / 2;
+  const ex = b.left + b.width / 2, ey = b.top + b.height / 2;
+  const dot = document.createElement("div");
+  dot.className = "flight-drop";
+  document.body.appendChild(dot);
+  const t0 = performance.now();
+  const dur = 420;
+  function tick(now) {
+    const t = Math.min(1, (now - t0) / dur);
+    const e = t * t * (3 - 2 * t);
+    const x = sx + (ex - sx) * e;
+    const y = sy + (ey - sy) * e - Math.sin(t * Math.PI) * 84;
+    const stretch = 1 + Math.sin(t * Math.PI) * 0.42;
+    dot.style.transform = `translate(${x - 8}px, ${y - 8}px) scaleX(${stretch}) scaleY(${1 / Math.sqrt(stretch)})`;
+    if (t < 1) requestAnimationFrame(tick);
+    else {
+      dot.remove();
+      if (done) done();
+    }
+  }
+  requestAnimationFrame(tick);
+}
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const data = await res.json();
+  if (!res.ok || data.ok === false) throw new Error(data.error || ("HTTP " + res.status));
+  return data;
+}
+function kindLabel(kind) {
+  if (kind === "name") return "文件名匹配";
+  if (kind === "content") return "内容匹配";
+  return "文件";
+}
+function renderStats() {
+  $("installedBig").textContent = String(state.files);
+  $("repoCount").textContent = String(state.searchable);
+  $("updateFact").textContent = state.searchable + " 个";
+  $("packagesFact").textContent = state.built ? (state.loaded ? "已从磁盘加载" : ("已保存 · " + Math.round(state.took) + " ms")) : "未建立";
+  $("indexFact").textContent = state.indexPath || "未保存";
+  $("repoFact").textContent = state.root || "未读取";
+  $("statusTitle").textContent = state.built ? (state.loaded ? "索引已恢复" : "索引就绪") : "准备就绪";
+  let note = "本地运行";
+  if (state.built) {
+    note = state.loaded ? "从磁盘恢复" : (state.saved ? "索引已保存" : "仅内存");
+    if (state.skipped) note += " · 跳过 " + state.skipped + " 个";
+  }
+  $("statusNote").textContent = note;
+}
+function renderResults() {
+  const list = $("pkgList");
+  $("listHint").textContent = state.built ? (state.results.length + " 条结果") : "等待索引";
+  $("listTitle").textContent = $("searchInput").value.trim() ? "搜索结果" : "索引文件";
+  list.innerHTML = "";
+  if (!state.built) {
+    list.innerHTML = `<div class="empty-state">还没有索引。<br />填写本地目录，点击“建立索引”。</div>`;
+    return;
+  }
+  if (!state.results.length) {
+    list.innerHTML = `<div class="empty-state">没有找到匹配的文件。<br />换个关键词，或检查目录与扩展名筛选。</div>`;
+    return;
+  }
+  for (const item of state.results) {
+    const card = document.createElement("article");
+    card.className = "pkg-card pressable";
+    card.tabIndex = 0;
+    card.setAttribute("role", "button");
+    card.setAttribute("aria-label", "查看 " + item.rel + " 详情");
+    const badge = `<span class="badge ${item.kind === "content" ? "installed" : "free"}">${esc(kindLabel(item.kind))}</span>`;
+    const lineText = item.line ? (" · 第 " + item.line + " 行") : "";
+    const meta = [item.ext ? ("." + item.ext) : "无扩展名", fmtBytes(item.size), item.rel.includes("/") ? item.rel.split("/")[0] + "/" : "根目录"];
+    card.innerHTML = `<div class="pkg-inner">
+      <div class="pkg-head">
+        <div>
+          <div class="pkg-name">${esc(item.name)}</div>
+          <div class="pkg-import">${esc(item.path)}${esc(lineText)}</div>
+        </div>
+        ${badge}
+      </div>
+      <div class="pkg-desc">${esc(item.snippet || item.rel)}</div>
+      <div class="pkg-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>
+      <div class="pkg-actions"><button class="btn-mini pressable tap-target" type="button" data-action="preview">查看上下文</button></div>
+    </div>`;
+    card.addEventListener("click", (ev) => {
+      const btn = ev.target.closest("[data-action]");
+      if (btn) {
+        ev.stopPropagation();
+        openDetail(card, item);
+        return;
+      }
+      openDetail(card, item);
+    });
+    card.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        openDetail(card, item);
+      }
+    });
+    list.appendChild(card);
+  }
+}
+async function buildIndex() {
+  if (state.busy) return;
+  const root = $("rootInput").value.trim();
+  if (!root) {
+    banner("error", "请填写搜索根目录。");
+    return;
+  }
+  state.busy = true;
+  $("statusTitle").textContent = "建立索引";
+  $("statusNote").textContent = "正在扫描目录…";
+  try {
+    const data = await api("/api/index", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ root, max_size: 1048576, incremental: $("incrementalInput").checked })
+    });
+    state.root = data.root;
+    state.built = true;
+    state.files = data.files;
+    state.searchable = data.searchable;
+    state.skipped = data.skipped;
+    state.took = data.took_ms;
+    state.loaded = false;
+    state.saved = data.saved === true;
+    state.reused = data.reused || 0;
+    state.indexPath = data.index_path || "";
+    state.savedAt = data.saved_at || 0;
+    renderStats();
+    banner("ok", "已索引 " + data.files + " 个文件（可搜索 " + data.searchable + " 个，跳过 " + data.skipped + " 个" + (data.reused ? "，复用 " + data.reused + " 个" : "") + "，用时 " + Math.round(data.took_ms) + " ms）" + (data.saved ? " · 已保存" : " · 未保存"));
+    log("建立索引：" + data.root + "（" + data.files + " 个文件" + (data.reused ? "，复用 " + data.reused + " 个" : "") + "）", "ok");
+    markDone(data.saved ? "索引已保存" : "索引完成");
+    launchDroplet($("openRepoBtn"), $("statusCard"));
+    await runSearch(true);
+  } catch (err) {
+    banner("error", "建立索引失败：" + err.message);
+    log("建立索引失败：" + err.message, "error");
+  } finally {
+    state.busy = false;
+  }
+}
+async function runSearch(keepMessage) {
+  if (!state.built) {
+    if (!keepMessage) banner("error", "还没有索引，请先建立索引。");
+    renderResults();
+    return;
+  }
+  try {
+    const data = await api("/api/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        q: $("searchInput").value.trim(),
+        mode: $("modeSelect").value,
+        ext: $("extInput").value.trim(),
+        limit: 200
+      })
+    });
+    state.results = data.results || [];
+    renderResults();
+    if (!keepMessage) {
+      const q = $("searchInput").value.trim();
+      if (q) {
+        banner(data.total ? "ok" : "error", "“" + q + "” 找到 " + data.total + " 个匹配" + (data.total > data.returned ? "（显示前 " + data.returned + " 个）" : ""));
+        log("搜索“" + q + "”：" + data.total + " 个匹配", data.total ? "ok" : "error");
+      } else {
+        banner("ok", "索引中共有 " + data.total + " 个文件");
+      }
+    }
+  } catch (err) {
+    banner("error", "搜索失败：" + err.message);
+    log("搜索失败：" + err.message, "error");
+  }
+}
+function renderDetail(pkg, previewLines) {
+  $("detailTitle").textContent = pkg.name;
+  const lines = [
+    ["完整路径", pkg.path],
+    ["相对路径", pkg.rel],
+    ["命中类型", kindLabel(pkg.kind)],
+    ["命中行", pkg.line ? String(pkg.line) : "—"],
+    ["大小", fmtBytes(pkg.size)],
+    ["扩展名", pkg.ext ? ("." + pkg.ext) : "无"],
+    ["命中片段", pkg.snippet || "（无）"]
+  ];
+  let html = lines.map(([k, v]) => `<div class="detail-line"><span>${esc(k)}</span><span class="selectable-body">${esc(v)}</span></div>`).join("");
+  if (previewLines) {
+    html += `<div class="detail-line"><span>上下文预览</span><span class="selectable-body">${esc(previewLines)}</span></div>`;
+  }
+  $("detailBody").innerHTML = html;
+  $("detailActions").innerHTML = `<button class="btn-mini primary pressable tap-target" type="button" data-action="copy">复制完整路径</button>`;
+}
+async function loadPreview(pkg) {
+  if (pkg.kind === "content" || pkg.line > 0) {
+    try {
+      const data = await api("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: pkg.path, line: pkg.line || 1 })
+      });
+      const text = (data.lines || []).map((l) => String(l.n).padStart(3, " ") + " | " + l.text).join("\n");
+      renderDetail(pkg, text);
+    } catch (err) {
+      renderDetail(pkg, "预览不可用：" + err.message);
+    }
+  } else {
+    renderDetail(pkg, "");
+  }
+}
+function openDetail(card, pkg) {
+  const shell = $("detailShell");
+  const from = card.getBoundingClientRect();
+  const to = shell.getBoundingClientRect();
+  const dx = from.left - to.left, dy = from.top - to.top;
+  const sx = from.width / Math.max(1, to.width), sy = from.height / Math.max(1, to.height);
+  renderDetail(pkg, "");
+  state.detailSource = card;
+  state.detailPkg = pkg;
+  shell.style.transition = "none";
+  shell.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+  shell.style.opacity = "0";
+  shell.style.visibility = "visible";
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      shell.style.transition = "";
+      shell.style.transform = "translate(0, 0) scale(1, 1)";
+      shell.style.opacity = "1";
+      shell.classList.add("is-open");
+      shell.setAttribute("aria-hidden", "false");
+    });
+  });
+  loadPreview(pkg);
+}
+function closeDetail() {
+  const shell = $("detailShell");
+  const source = state.detailSource;
+  if (source && source.isConnected) {
+    const from = source.getBoundingClientRect();
+    const to = shell.getBoundingClientRect();
+    const dx = from.left - to.left, dy = from.top - to.top;
+    const sx = from.width / Math.max(1, to.width), sy = from.height / Math.max(1, to.height);
+    shell.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+    shell.style.opacity = "0";
+  }
+  shell.classList.remove("is-open");
+  shell.setAttribute("aria-hidden", "true");
+  setTimeout(() => {
+    if (!shell.classList.contains("is-open")) shell.style.visibility = "hidden";
+  }, reducedMotion ? 0 : 210);
+  state.detailSource = null;
+  state.detailPkg = null;
+}
+async function copyDetailPath() {
+  if (!state.detailPkg) return;
+  try {
+    await navigator.clipboard.writeText(state.detailPkg.path);
+    toast("已复制完整路径");
+  } catch (err) {
+    toast("复制失败，请手动选择路径");
+  }
+}
+async function loadHealth() {
+  try {
+    const data = await api("/api/health");
+    state.root = data.index_root || data.root;
+    state.built = data.indexed === true;
+    state.files = data.files || 0;
+    state.searchable = data.searchable || 0;
+    state.skipped = data.skipped || 0;
+    state.took = data.took_ms || 0;
+    state.loaded = data.loaded_from_disk === true;
+    state.saved = data.saved === true;
+    state.reused = data.reused || 0;
+    state.indexPath = data.index_path || "";
+    state.savedAt = data.saved_at || 0;
+    $("appVersion").textContent = data.version;
+    $("rootInput").value = state.root;
+    renderStats();
+    setService(true, "本地服务已连接");
+    if (state.built) {
+      if (state.loaded) {
+        banner("ok", "已从磁盘加载上次索引：" + state.files + " 个文件（" + state.root + "）");
+        log("加载上次索引：" + state.root + "（" + state.files + " 个文件）", "ok");
+      }
+      await runSearch(true);
+    } else {
+      if (data.load_error) {
+        banner("error", "上次索引加载失败：" + data.load_error + "，请重新建立索引。");
+        log("索引加载失败：" + data.load_error, "error");
+      }
+      renderResults();
+    }
+  } catch (err) {
+    setService(false, "服务不可用");
+    banner("error", "无法连接本地服务：" + err.message);
+    log("健康检查失败：" + err.message, "error");
+  }
+}
+function initTheme() {
+  const saved = localStorage.getItem("findfast-theme");
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const dark = saved ? saved === "dark" : prefersDark;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("themeLabel").textContent = dark ? "日光" : "暗夜";
+  $("themeBtn").addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("findfast-theme", next);
+    $("themeLabel").textContent = next === "dark" ? "日光" : "暗夜";
+  });
+}
+function initNav() {
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const view = btn.dataset.view;
+      document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b === btn));
+      $("storePanel").classList.toggle("hidden", view === "help");
+      $("helpPanel").classList.toggle("show", view === "help");
+      if (view !== "help") {
+        $("pageTitle").textContent = "文件搜索";
+        $("pageSub").textContent = "索引本地目录，按文件名和内容快速查找";
+      } else {
+        $("pageTitle").textContent = "使用说明";
+        $("pageSub").textContent = "本地索引、搜索与预览";
+      }
+    });
+  });
+}
+function initSplash() {
+  const splash = $("launchSplash");
+  const delay = reducedMotion ? 120 : 860;
+  setTimeout(() => splash.classList.add("is-gone"), delay);
+}
+function init() {
+  initTheme();
+  initNav();
+  initSplash();
+  $("refreshBtn").addEventListener("click", () => runSearch(false));
+  $("openRepoBtn").addEventListener("click", buildIndex);
+  $("updateAllBtn").addEventListener("click", buildIndex);
+  $("detailClose").addEventListener("click", closeDetail);
+  $("detailActions").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("[data-action]");
+    if (btn && btn.dataset.action === "copy") copyDetailPath();
+  });
+  $("searchInput").addEventListener("input", () => {
+    clearTimeout(state.searchTimer);
+    state.searchTimer = setTimeout(() => runSearch(false), 220);
+  });
+  $("modeSelect").addEventListener("change", () => runSearch(false));
+  $("extInput").addEventListener("change", () => runSearch(false));
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape") closeDetail();
+    if (ev.key === "Enter" && document.activeElement === $("rootInput")) buildIndex();
+  });
+  loadHealth();
+}
+init();
+</script>
+</body>
+</html>
