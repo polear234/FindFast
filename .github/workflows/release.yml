@@ -15,6 +15,7 @@ env:
   APP_TITLE: FindFast
   UI_ENV: "FINDFAST_UI"
   MODE_ENV: FINDFAST_MODE
+  CHPP_NO_CHMM_AUTOINSTALL: "1"
 
 jobs:
   windows:
