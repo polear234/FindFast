@@ -200,6 +200,7 @@ try {
   assert(content2.ok && content2.total === 2, "search after restart failed: " + JSON.stringify(content2));
 
   // Incremental rebuild reuses text for same path + size + text_ok.
+  // 这里故意只测大小变化，同大小改内容本来就不保证重读——别补成假承诺。
   const inc1 = await post("/api/index", { root: dataDir, max_size: 500, incremental: true });
   assert(inc1.ok && inc1.saved === true && inc1.files === 5 && inc1.reused === 5 && inc1.read === 0, "incremental unchanged mismatch: " + JSON.stringify(inc1));
   const content3 = await post("/api/search", { q: "needle", mode: "content" });

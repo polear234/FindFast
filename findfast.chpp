@@ -11,6 +11,9 @@
 //   FINDFAST_PORT   监听端口，默认 8791
 //   FINDFAST_UI     UI 目录，默认 ui
 //   FINDFAST_ROOT   默认搜索根目录，默认 .
+//
+// 增量重建只看 路径 + 大小 + 是否文本；同大小改内容它看不出来，
+// 想抓这种改动就取消 incremental 全量扫。没 mtime 可用，先将就。
 
 import "server"
 import "json"
@@ -42,7 +45,9 @@ make STATE = {
     "index_override": ""
 }
 
-// ── CLI 参数读取（Windows 用 FFI 读取 GetCommandLineA；Unix 读 /proc/self/cmdline） ──
+// ── CLI 参数读取 ─────────────────────────────────────────────
+// 解释器下 chpp run 不传额外参数，只能 FINDFAST_ARGS；CBE 产物走真命令行。
+// Windows 那边是 FFI 读 GetCommandLineA，Unix 读 /proc/self/cmdline，丑但能用。
 
 fn bytesToText(bytes) {
     make digits = "0123456789abcdef"
@@ -267,6 +272,7 @@ fn textField(obj, key) {
 }
 
 fn ignoredDir(name) {
+    // 固定黑名单，不读 .gitignore。想搜 node_modules 里的东西就自己挪出去。
     make low = str(name).lower()
     return low == ".git" || low == "node_modules" || low == "dist" || low == "build" || low == ".findfast" || low == ".webview2" || low == "__pycache__" || low == ".cache" || low == "target" || low == ".venv"
 }
@@ -314,6 +320,8 @@ fn walkFiles(dir, rel, out, stats, maxSize, oldMap, incremental) {
                     if incremental {
                         old = oldMap[str(full)]
                     }
+                    // 只认 路径+大小+text_ok。同大小但内容换了的文件会被当没变，
+                    // 这是故意的妥协，没 stat mtime 可用；别问我为什么不比哈希。
                     make reuse = false
                     if old != nil {
                         if intOr(old["size"], -1) == size {
@@ -360,6 +368,7 @@ fn saveIndex() {
         if len(dir) > 0 && dir != "." {
             fs.mkdir(dir)
         }
+        // 索引整个塞进 JSON，大目录会很慢；先别管，能用就行。
         make doc = {
             "version": 1,
             "root": STATE["root"],
@@ -408,6 +417,7 @@ fn loadSavedIndex() {
             STATE["reused"] = 0
             STATE["read"] = 0
         } catch (e) {
+            // 坏索引就当没建过，别让服务起不来；UI 会显示 load_error。
             STATE["load_error"] = str(e)
             STATE["built"] = false
             STATE["files"] = []
@@ -425,6 +435,8 @@ fn buildIndex(root, maxSize, incremental) {
     make absRoot = fs.abs(root)
     make entries = []
     make stats = {"skipped": 0, "binary": 0, "errors": 0, "reused": 0, "read": 0}
+    // 不能用 {} 字面量：这语言里 {} 会被当成空数组（历史包袱），
+    // 只能拿 json.parse 凑个空字典。真他娘的别扭。
     make oldMap = json.parse("{}")
     if incremental && STATE["built"] == true {
         for e in STATE["files"] {
@@ -498,6 +510,7 @@ fn snippetAt(text, idx, needleLen) {
     if len(lineText) <= 160 {
         return lineText
     }
+    // 60 是随手定的，差不多能看清上下文就行；真要精确得按显示宽度算，懒得弄。
     make rel = idx - start
     make winFrom = rel - 60
     if winFrom < 0 {

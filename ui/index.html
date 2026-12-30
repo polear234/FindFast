@@ -832,6 +832,7 @@ async function buildIndex() {
   $("statusTitle").textContent = "建立索引";
   $("statusNote").textContent = "正在扫描目录…";
   try {
+    // 增量只复用 路径+大小+文本分类，同大小改内容不会重读，界面别骗用户说全对。
     const data = await api("/api/index", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
