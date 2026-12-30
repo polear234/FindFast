@@ -53,6 +53,12 @@ chpp cbe findfast.chpp -o findfast.exe
 
 在 UI 里填入本地目录并点击“建立索引”，然后输入关键词搜索；也可以在 API 里直接调用。
 
+### 安装包（Releases）
+
+- Windows：`findfast-<版本>-windows-amd64.msi`（安装到 `Program Files\FindFast`，自动把安装目录加入系统 PATH）、portable `.zip` 与独立 `findfast.exe`。
+- Linux：`findfast_<版本>_amd64.deb` / `_arm64.deb`（wrapper 安装到 `/usr/local/bin/findfast`，二进制在 `/usr/local/lib/findfast`，UI 在 `/usr/share/findfast/ui`）与 linux `.tar.gz`；`findfast` 命令直接在 PATH 中。
+- 发布由 GitHub Actions 在 tag 推送时构建，并在 Windows/Linux 上分别跑 CBE 与解释器 smoke。
+
 ### 命令行
 
 不带参数运行会启动 Web 服务；带子命令时执行一次性 CLI 操作：

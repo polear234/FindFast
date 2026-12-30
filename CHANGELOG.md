@@ -2,6 +2,7 @@
 
 ## 0.3.0
 
+- 发布流水线：新增 GitHub Actions Release 工作流，tag 推送时构建 Windows amd64 可执行文件与 MSI（自动写 PATH）、Linux amd64/arm64 二进制、deb（wrapper 安装到 `/usr/local/bin/findfast`，UI 在 `/usr/share/findfast/ui`）与 tar.gz；Windows/Linux 均运行 CBE 与解释器 smoke。
 - 新增 CLI 参数入口：`findfast --version` / `--help`、`index <目录>`、`search [关键词]`、`preview <路径>`；不带参数时仍启动本地 Web 服务。
 - 支持选项 `--index <文件>`、`--max-size N`、`--incremental`、`--mode all|name|content`、`--ext 扩展名`、`--limit N`、`--line N`；解释器下可用 `FINDFAST_ARGS` 传入参数。
 - Windows 通过 FFI 读取 `GetCommandLineA`，Unix 读取 `/proc/self/cmdline`；CLI 复用现有 `loadSavedIndex` / `buildIndex` / `searchIndex` / `previewFile` 实现。
