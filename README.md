@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  Chronospp Apps · FindFast
+  FindFast · 本地文件搜索
 </p>
 
 ---
@@ -26,6 +26,7 @@ FindFast 是一个本地文件搜索工作台。它扫描指定目录，把文�
 - **组合搜索** — 支持 `all` / `name` / `content` 模式、扩展名筛选（如 `chpp`、`.md`）与结果数量上限。
 - **文件预览** — `POST /api/preview` 返回命中行附近的上下文，带行号；二进制文件只按文件名参与索引。
 - **本地工作台 UI** — 双主题、液态玻璃、结果卡片、0.20s 原位缩放详情、飞珠与星花完成礼；体检 100/100。
+- **命令行入口** — `findfast index` / `search` / `preview` 可直接在终端建立索引、搜索和预览，无需启动 HTTP 服务；支持 `--index`、`--max-size`、`--incremental`、`--mode`、`--ext`、`--limit`、`--line`。
 - **CBE 与解释器双路径** — `chpp run` 与 `chpp cbe` 产物都通过同一份 smoke 测试。
 
 ## Run
@@ -52,6 +53,36 @@ chpp cbe findfast.chpp -o findfast.exe
 
 在 UI 里填入本地目录并点击“建立索引”，然后输入关键词搜索；也可以在 API 里直接调用。
 
+### 命令行
+
+不带参数运行会启动 Web 服务；带子命令时执行一次性 CLI 操作：
+
+```bash
+# 查看版本与帮助
+./findfast.exe --version
+./findfast.exe --help
+
+# 建立索引（默认写入 FINDFAST_INDEX 或 findfast-index.json）
+./findfast.exe index ./docs --index ./docs-index.json --max-size 1048576
+
+# 增量重建（复用同路径、同大小、同文本分类的缓存文本）
+./findfast.exe index ./docs --index ./docs-index.json --incremental
+
+# 搜索：模式 all / name / content，可按扩展名筛选与限制数量
+./findfast.exe search needle --index ./docs-index.json --mode content --limit 20
+./findfast.exe search guide --index ./docs-index.json --mode name --ext md
+
+# 预览：查看命中行附近上下文
+./findfast.exe preview ./docs/guide.md --index ./docs-index.json --line 4
+```
+
+解释器下 `chpp run` 不会把额外参数传给脚本，可用 `FINDFAST_ARGS` 传入参数：
+
+```bash
+FINDFAST_ARGS="index ./docs --index ./docs-index.json" chpp run findfast.chpp
+FINDFAST_ARGS="search needle --index ./docs-index.json --mode content" chpp run findfast.chpp
+```
+
 ## API
 
 | 方法 | 路径 | 请求体 | 说明 |
@@ -73,7 +104,7 @@ node tests/smoke.mjs
 FINDFAST_MODE=interpreter node tests/smoke.mjs
 ```
 
-smoke 测试会生成临时目录与文件，覆盖：健康检查、UI 静态页、建立索引与统计、文件名搜索、内容搜索、大小写、扩展名筛选、limit、空查询、中文内容、二进制文件、忽略目录、上下文预览、错误路径、索引落盘与重启加载、增量复用计数、大小变化重读、全量重建、损坏索引回退。
+smoke 测试会生成临时目录与文件，覆盖：健康检查、UI 静态页、建立索引与统计、文件名搜索、内容搜索、大小写、扩展名筛选、limit、空查询、中文内容、二进制文件、忽略目录、上下文预览、错误路径、索引落盘与重启加载、增量复用计数、大小变化重读、全量重建、损坏索引回退，以及 CLI 的 `--version` / `--help` / `index` / `search` / `preview` / 增量重建与错误退出。
 
 UI 体检：
 
@@ -92,7 +123,7 @@ node "$HOME/.dsh/skills/app-craft-pro/scripts/audit.mjs" ui/index.html
 - 默认跳过大于 1 MB 的单个文件；二进制扩展名只进入文件名索引，不参与内容搜索。
 - 行号预览按 `\n` 分行，带尾换行的文件末尾会多一个空行。
 - CBE 在 Windows 上使用窄字符文件 API，非 ASCII 文件名可能显示为乱码；UTF-8 内容搜索与 ASCII 文件名正常。
-- 目前没有持久化索引、正则搜索、模糊匹配或文件内容修改。
+- CLI 的 `--index` 只作用于本次调用；启动 Web 服务时仍通过 `FINDFAST_INDEX` 配置索引文件。CLI 目前没有正则搜索、模糊匹配或文件内容修改。
 
 ## License
 

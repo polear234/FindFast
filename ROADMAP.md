@@ -15,10 +15,16 @@
 - [x] 损坏索引回退与错误上报
 - [x] UI 增量选项与持久化状态显示
 
+## 已完成（0.3.0）
+
+- [x] CLI 参数入口：`--version` / `--help` / `index` / `search` / `preview`
+- [x] `--index`、`--max-size`、`--incremental`、`--mode`、`--ext`、`--limit`、`--line` 选项
+- [x] CLI 与 Web API 共用索引、搜索、预览实现，smoke 覆盖两种模式
+
 ## 下一步
 
 - [ ] 基于修改时间的增量检测（当前仅比较大小，Chronospp 需补充 stat mtime 能力）
 - [ ] 正则搜索、模糊匹配与排序权重
 - [ ] 多目录/工作区与自定义忽略规则
-- [ ] 原生窗口壳与 CLI 入口
+- [ ] 原生窗口壳
 - [ ] 搜索结果导出与文件打开操作

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0
+
+- 新增 CLI 参数入口：`findfast --version` / `--help`、`index <目录>`、`search [关键词]`、`preview <路径>`；不带参数时仍启动本地 Web 服务。
+- 支持选项 `--index <文件>`、`--max-size N`、`--incremental`、`--mode all|name|content`、`--ext 扩展名`、`--limit N`、`--line N`；解释器下可用 `FINDFAST_ARGS` 传入参数。
+- Windows 通过 FFI 读取 `GetCommandLineA`，Unix 读取 `/proc/self/cmdline`；CLI 复用现有 `loadSavedIndex` / `buildIndex` / `searchIndex` / `previewFile` 实现。
+- CLI `index` 会先加载已有索引，再按 `--incremental` 复用缓存；`--index` 仅覆盖本次调用的索引路径。
+- smoke 测试新增 CLI 覆盖：版本/帮助、索引、内容/名称搜索、扩展名筛选、预览、增量复用与变化重读、缺失索引/目录/未知命令错误；CBE 与解释器两种模式通过。
+- 版本号提升到 `0.3.0`；README 增加命令行用法与边界说明，修正旧的索引持久化描述。
+
 ## 0.2.0
 
 - 新增索引持久化：建立索引后写入 `findfast-index.json`（`FINDFAST_INDEX` 可配置），服务启动自动加载；索引文件自身不进入扫描结果。

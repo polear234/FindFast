@@ -2,7 +2,7 @@
 // Run from the findfast directory:
 //   node tests/smoke.mjs
 //   FINDFAST_MODE=interpreter node tests/smoke.mjs
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,11 +99,23 @@ function assert(cond, msg) {
 function byRel(results, rel) {
   return results.find((r) => r.rel === rel);
 }
+function quoteArg(s) {
+  if (/^[A-Za-z0-9_./:@%+=,-]+$/.test(s)) return s;
+  return '"' + String(s).replace(/"/g, '\\"') + '"';
+}
+function runCli(args) {
+  const cliEnv = { ...process.env, FINDFAST_INDEX: path.join(tmpRoot, "cli-index.json") };
+  if (mode === "interpreter") {
+    cliEnv.FINDFAST_ARGS = args.map(quoteArg).join(" ");
+    return spawnSync(chpp, ["run", path.join(root, "findfast.chpp")], { cwd: root, env: cliEnv, encoding: "utf8" });
+  }
+  return spawnSync(exe, args, { cwd: root, env: cliEnv, encoding: "utf8" });
+}
 
 try {
   const health0 = await waitForServer();
   assert(health0.ok && health0.app === "findfast", "health check failed: " + JSON.stringify(health0));
-  assert(health0.version === "0.2.0", "version mismatch: " + health0.version);
+  assert(health0.version === "0.3.0", "version mismatch: " + health0.version);
   assert(health0.indexed === false && health0.files === 0, "fresh server should have no index");
   assert(health0.loaded_from_disk === false && health0.load_error === "", "fresh server should have no load error: " + JSON.stringify(health0));
   assert(path.resolve(health0.index_path) === path.resolve(indexPath), "index_path mismatch: " + health0.index_path);
@@ -216,7 +228,45 @@ try {
   const recovered = await post("/api/index", { root: dataDir, max_size: 500 });
   assert(recovered.ok && recovered.saved === true && recovered.files === 5, "recovery index failed: " + JSON.stringify(recovered));
 
-  console.log(`PASS findfast smoke [${mode}]: health/ui/index/stats/search-name/search-content/case/ext/limit/empty/chinese/binary/ignored/preview/errors/persistence/incremental/restart/corrupt-fallback`);
+  // CLI: one-shot index / search / preview with a separate index file.
+  const cliData = path.join(tmpRoot, "cli-data");
+  fs.mkdirSync(path.join(cliData, "docs"), { recursive: true });
+  fs.mkdirSync(path.join(cliData, "src"), { recursive: true });
+  fs.writeFileSync(path.join(cliData, "docs", "guide.md"), "# Guide\nneedle here\n");
+  fs.writeFileSync(path.join(cliData, "src", "app.chpp"), "fn needle() { return 42 }\n");
+  fs.writeFileSync(path.join(cliData, "notes.txt"), "one\n");
+  fs.writeFileSync(path.join(cliData, "big.txt"), "x".repeat(2000));
+  const cliIndex = path.join(tmpRoot, "cli-index.json");
+  const cliVersion = runCli(["--version"]);
+  assert(cliVersion.status === 0 && (cliVersion.stdout || "").includes("findfast 0.3.0"), "CLI --version failed: " + JSON.stringify(cliVersion));
+  const cliHelp = runCli(["--help"]);
+  assert(cliHelp.status === 0 && (cliHelp.stdout || "").includes("findfast index") && (cliHelp.stdout || "").includes("FINDFAST_ARGS"), "CLI --help failed: " + JSON.stringify(cliHelp));
+  let cli = runCli(["index", cliData, "--index", cliIndex, "--max-size", "500"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("已索引") && (cli.stdout || "").includes("文件: 3") && (cli.stdout || "").includes("读取: 3"), "CLI index failed: " + JSON.stringify(cli));
+  assert(fs.existsSync(cliIndex), "CLI index file missing");
+  cli = runCli(["search", "needle", "--index", cliIndex, "--mode", "content", "--limit", "5"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("找到 2 个结果，返回 2 个") && (cli.stdout || "").includes("docs/guide.md") && (cli.stdout || "").includes("line 1"), "CLI content search failed: " + JSON.stringify(cli));
+  cli = runCli(["search", "guide", "--index", cliIndex, "--mode", "name", "--ext", "md"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("找到 1 个结果") && (cli.stdout || "").includes("docs/guide.md"), "CLI name/ext search failed: " + JSON.stringify(cli));
+  cli = runCli(["search", "needle", "--index", cliIndex, "--mode", "name"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("找到 0 个结果"), "CLI name search should be empty: " + JSON.stringify(cli));
+  cli = runCli(["preview", path.join(cliData, "docs", "guide.md"), "--index", cliIndex, "--line", "2"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("docs/guide.md (3 lines)") && (cli.stdout || "").includes("2: needle here"), "CLI preview failed: " + JSON.stringify(cli));
+  cli = runCli(["index", cliData, "--index", cliIndex, "--max-size", "500", "--incremental"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("复用: 3，读取: 0"), "CLI incremental reuse failed: " + JSON.stringify(cli));
+  fs.writeFileSync(path.join(cliData, "notes.txt"), "changed notes\n");
+  cli = runCli(["index", cliData, "--index", cliIndex, "--max-size", "500", "--incremental"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("复用: 2，读取: 1"), "CLI incremental changed failed: " + JSON.stringify(cli));
+  cli = runCli(["search", "changed", "--index", cliIndex, "--mode", "content"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("notes.txt") && (cli.stdout || "").includes("找到 1 个结果"), "CLI changed search failed: " + JSON.stringify(cli));
+  const cliNoIndex = runCli(["search", "needle", "--index", path.join(tmpRoot, "missing-index.json")]);
+  assert(cliNoIndex.status !== 0, "CLI search without index should fail: " + JSON.stringify(cliNoIndex));
+  const cliBadDir = runCli(["index", path.join(tmpRoot, "no-such-dir"), "--index", cliIndex]);
+  assert(cliBadDir.status !== 0, "CLI index of missing dir should fail: " + JSON.stringify(cliBadDir));
+  const cliBadCmd = runCli(["nope"]);
+  assert(cliBadCmd.status !== 0, "CLI unknown command should fail: " + JSON.stringify(cliBadCmd));
+
+  console.log(`PASS findfast smoke [${mode}]: health/ui/index/stats/search-name/search-content/case/ext/limit/empty/chinese/binary/ignored/preview/errors/persistence/incremental/restart/corrupt-fallback/cli`);
   console.log("root=" + dataDir);
 } catch (err) {
   console.error("FAIL findfast smoke [" + mode + "]: " + err.message);

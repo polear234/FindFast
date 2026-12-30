@@ -4,6 +4,8 @@
 //   chpp run findfast.chpp
 //   chpp cbe findfast.chpp -o findfast.exe
 //   打开 http://localhost:8791
+//   findfast.exe --help
+//   findfast.exe index ./docs --index ./docs-index.json
 //
 // 环境变量：
 //   FINDFAST_PORT   监听端口，默认 8791
@@ -14,8 +16,10 @@ import "server"
 import "json"
 import "fs"
 import "os"
+import "crypto"
+import "ffi"
 
-const APP_VERSION = "0.2.0"
+const APP_VERSION = "0.3.0"
 const DEFAULT_PORT = 8791
 const DEFAULT_MAX_SIZE = 1048576
 const DEFAULT_INDEX_FILE = "findfast-index.json"
@@ -34,7 +38,165 @@ make STATE = {
     "saved_at": 0,
     "saved": false,
     "save_error": "",
-    "load_error": ""
+    "load_error": "",
+    "index_override": ""
+}
+
+// ── CLI 参数读取（Windows 用 FFI 读取 GetCommandLineA；Unix 读 /proc/self/cmdline） ──
+
+fn bytesToText(bytes) {
+    make digits = "0123456789abcdef"
+    make hex = ""
+    for b in bytes {
+        make n = b % 256
+        if n < 0 {
+            n = n + 256
+        }
+        hex = hex + digits[floor(n / 16)] + digits[n % 16]
+    }
+    return crypto.hexDecode(hex)
+}
+
+fn splitWinArgs(s) {
+    make out = []
+    make cur = ""
+    make inQuote = false
+    make has = false
+    make i = 0
+    make text = str(s)
+    while i < len(text) {
+        make ch = text[i]
+        if ch == "\"" {
+            inQuote = !inQuote
+            has = true
+        } else if !inQuote && (ch == " " || ch == "\t") {
+            if has {
+                out.push(cur)
+                cur = ""
+                has = false
+            }
+        } else {
+            cur = cur + ch
+            has = true
+        }
+        i = i + 1
+    }
+    if has {
+        out.push(cur)
+    }
+    return out
+}
+
+fn unixRawArgs() {
+    make data = []
+    try {
+        data = os.readBinary("/proc/self/cmdline")
+    } catch (e) {
+        data = []
+    }
+    make out = []
+    make cur = []
+    for b in data {
+        if b == 0 {
+            if len(cur) > 0 {
+                out.push(bytesToText(cur))
+                cur = []
+            }
+        } else {
+            cur.push(b)
+        }
+    }
+    if len(cur) > 0 {
+        out.push(bytesToText(cur))
+    }
+    return out
+}
+
+fn rawArgs() {
+    if os.getenv("OS") == "Windows_NT" {
+        try {
+            make k = ffi.load("kernel32.dll")
+            make p = k.call("GetCommandLineA")
+            return splitWinArgs(ffi.str(p))
+        } catch (e) {
+            return []
+        }
+    }
+    return unixRawArgs()
+}
+
+fn cliArgs() {
+    // 解释器下 chpp run 不会把额外参数传给脚本；可用 FINDFAST_ARGS 传入参数。
+    make envArgs = os.getenv("FINDFAST_ARGS")
+    if len(envArgs) > 0 {
+        return splitWinArgs(envArgs)
+    }
+    make raw = rawArgs()
+    if len(raw) >= 3 && raw[1] == "run" && fs.base(raw[0]).lower().contains("chpp") {
+        make out = []
+        make i = 3
+        while i < len(raw) {
+            out.push(raw[i])
+            i = i + 1
+        }
+        return out
+    }
+    make out = []
+    make i = 1
+    while i < len(raw) {
+        out.push(raw[i])
+        i = i + 1
+    }
+    return out
+}
+
+fn parseCli(argv) {
+    make opts = {"max_size": DEFAULT_MAX_SIZE, "incremental": false, "mode": "all", "ext": "", "limit": 100, "line": 1, "index": ""}
+    make rest = []
+    make i = 0
+    while i < len(argv) {
+        make a = str(argv[i])
+        if a == "--index" || a == "--max-size" || a == "--mode" || a == "--ext" || a == "--limit" || a == "--line" {
+            if i + 1 >= len(argv) {
+                throw "缺少 " + a + " 的值"
+            }
+            make v = str(argv[i + 1])
+            if a == "--index" {
+                opts["index"] = v
+            } else if a == "--max-size" {
+                try {
+                    opts["max_size"] = int(v)
+                } catch (e) {
+                    throw "--max-size 必须是整数"
+                }
+            } else if a == "--mode" {
+                opts["mode"] = v
+            } else if a == "--ext" {
+                opts["ext"] = v
+            } else if a == "--limit" {
+                try {
+                    opts["limit"] = int(v)
+                } catch (e) {
+                    throw "--limit 必须是整数"
+                }
+            } else {
+                try {
+                    opts["line"] = int(v)
+                } catch (e) {
+                    throw "--line 必须是整数"
+                }
+            }
+            i = i + 2
+        } else if a == "--incremental" {
+            opts["incremental"] = true
+            i = i + 1
+        } else {
+            rest.push(a)
+            i = i + 1
+        }
+    }
+    opts["rest"] = rest
+    return opts
 }
 
 fn envText(name, fallback) {
@@ -50,6 +212,10 @@ fn defaultRoot() {
 }
 
 fn indexPath() {
+    make ov = str(STATE["index_override"])
+    if len(ov) > 0 {
+        return ov
+    }
     return envText("FINDFAST_INDEX", DEFAULT_INDEX_FILE)
 }
 
@@ -472,6 +638,87 @@ fn previewFile(path, lineNo) {
     }
 }
 
+// ── CLI 命令 ──────────────────────────────────────────────
+
+fn cliHelp() {
+    print("findfast " + APP_VERSION)
+    print("")
+    print("用法:")
+    print("  findfast                              启动本地 Web 搜索服务")
+    print("  findfast index <目录> [--max-size N] [--incremental]")
+    print("  findfast search [关键词] [--mode all|name|content] [--ext 扩展名] [--limit N]")
+    print("  findfast preview <路径> [--line N]")
+    print("  findfast --version")
+    print("  findfast --help")
+    print("")
+    print("选项:")
+    print("  --index <文件>     索引文件路径（默认 FINDFAST_INDEX 或 findfast-index.json）")
+    print("")
+    print("环境变量: FINDFAST_PORT / FINDFAST_UI / FINDFAST_ROOT / FINDFAST_INDEX")
+    print("解释器下可用 FINDFAST_ARGS=\"index ./docs\" 传入参数。")
+}
+
+fn cliApplyIndexOverride(opts) {
+    make ov = str(opts["index"])
+    if len(ov) > 0 {
+        STATE["index_override"] = ov
+    }
+}
+
+fn cmdIndex(root, opts) {
+    cliApplyIndexOverride(opts)
+    if len(root) == 0 {
+        root = defaultRoot()
+    }
+    loadSavedIndex()
+    if STATE["load_error"] != "" {
+        print("索引文件加载失败：" + STATE["load_error"])
+    }
+    make maxSize = int(opts["max_size"])
+    if maxSize < 64 {
+        maxSize = 64
+    }
+    if maxSize > 33554432 {
+        maxSize = 33554432
+    }
+    make res = buildIndex(root, maxSize, bool(opts["incremental"]))
+    print("已索引 " + str(res["root"]))
+    print("  文件: " + str(res["files"]) + "，可搜索: " + str(res["searchable"]) + "，跳过: " + str(res["skipped"]) + "，二进制: " + str(res["binary"]) + "，错误: " + str(res["errors"]))
+    print("  复用: " + str(res["reused"]) + "，读取: " + str(res["read"]))
+    print("  索引文件: " + str(res["index_path"]))
+}
+
+fn cmdSearch(query, opts) {
+    cliApplyIndexOverride(opts)
+    loadSavedIndex()
+    if STATE["load_error"] != "" {
+        print("索引文件加载失败：" + STATE["load_error"])
+    }
+    make res = searchIndex(query, str(opts["mode"]), str(opts["ext"]), int(opts["limit"]))
+    print("根目录: " + str(res["root"]))
+    print("找到 " + str(res["total"]) + " 个结果，返回 " + str(res["returned"]) + " 个")
+    for r in res["results"] {
+        make line = "  " + str(r["rel"]) + "  [" + str(r["kind"]) + "]  " + str(r["size"]) + "B"
+        if r["kind"] == "content" {
+            line = line + "  line " + str(r["line"]) + ": " + str(r["snippet"])
+        }
+        print(line)
+    }
+}
+
+fn cmdPreview(path, opts) {
+    cliApplyIndexOverride(opts)
+    loadSavedIndex()
+    if STATE["load_error"] != "" {
+        print("索引文件加载失败：" + STATE["load_error"])
+    }
+    make res = previewFile(path, int(opts["line"]))
+    print(str(res["rel"]) + " (" + str(res["total_lines"]) + " lines)")
+    for ln in res["lines"] {
+        print("  " + str(ln["n"]) + ": " + str(ln["text"]))
+    }
+}
+
 server.getx("/api/health", fn(ctx) {
     make searchable = 0
     for e in STATE["files"] {
@@ -582,19 +829,53 @@ server.postx("/api/preview", fn(ctx) {
     }
 })
 
-make port = DEFAULT_PORT
-make portText = os.getenv("FINDFAST_PORT")
-if len(portText) > 0 {
-    port = int(portText)
+make argv = cliArgs()
+if len(argv) > 0 {
+    make opts = parseCli(argv)
+    make rest = opts["rest"]
+    if len(rest) == 0 {
+        throw "缺少命令（用 findfast --help 查看用法）"
+    }
+    make cmd = str(rest[0])
+    if cmd == "--version" || cmd == "-v" || cmd == "version" {
+        print("findfast " + APP_VERSION)
+    } else if cmd == "--help" || cmd == "-h" || cmd == "help" {
+        cliHelp()
+    } else if cmd == "index" {
+        make target = ""
+        if len(rest) > 1 {
+            target = str(rest[1])
+        }
+        cmdIndex(target, opts)
+    } else if cmd == "search" {
+        make q = ""
+        if len(rest) > 1 {
+            q = str(rest[1])
+        }
+        cmdSearch(q, opts)
+    } else if cmd == "preview" {
+        if len(rest) < 2 {
+            throw "缺少要预览的文件路径"
+        }
+        cmdPreview(str(rest[1]), opts)
+    } else {
+        throw "unknown command: " + cmd + " (run 'findfast --help')"
+    }
+} else {
+    make port = DEFAULT_PORT
+    make portText = os.getenv("FINDFAST_PORT")
+    if len(portText) > 0 {
+        port = int(portText)
+    }
+    make uiDir = envText("FINDFAST_UI", "ui")
+    loadSavedIndex()
+    if STATE["load_error"] != "" {
+        print("索引文件加载失败：" + STATE["load_error"])
+    }
+    if STATE["built"] == true && STATE["loaded_from_disk"] == true {
+        print("已从磁盘加载索引：" + STATE["root"] + "（" + str(len(STATE["files"])) + " 个文件）")
+    }
+    print("findfast " + APP_VERSION)
+    print("打开 http://localhost:" + str(port))
+    server.serve(port, uiDir)
 }
-make uiDir = envText("FINDFAST_UI", "ui")
-loadSavedIndex()
-if STATE["load_error"] != "" {
-    print("索引文件加载失败：" + STATE["load_error"])
-}
-if STATE["built"] == true && STATE["loaded_from_disk"] == true {
-    print("已从磁盘加载索引：" + STATE["root"] + "（" + str(len(STATE["files"])) + " 个文件）")
-}
-print("findfast " + APP_VERSION)
-print("打开 http://localhost:" + str(port))
-server.serve(port, uiDir)
