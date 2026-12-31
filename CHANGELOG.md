@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0
+
+- 新增自定义忽略规则：`POST /api/index` 接受 `ignore` 字符串数组，CLI 新增 `--ignore <名称,路径>`（逗号分隔、可重复）；在内置忽略目录之外按名称或相对路径精确跳过文件/目录，不区分大小写、不支持通配符。
+- 索引文件与 `/api/health` 保存并返回 `ignore` 规则，重启后恢复；旧版索引缺少 `ignore` 时按空规则加载。
+- UI 增加“额外忽略目录 / 文件”输入框，建立索引时随请求发送，并从健康检查恢复显示；增量重建仍按路径、大小和文本分类复用。
+- smoke 新增 API 自定义忽略、规则持久化、非法 `ignore` 校验、CLI `--ignore` 与缺少参数错误覆盖；CBE 与解释器模式通过，UI 体检保持 100/100。
+- 兼容 Chronospp 下标越界改为运行时错误：把 `&&`/`while` 条件里依赖空数组、空字符串下标保护的写法改为嵌套判断或显式 `break`；修复无扩展名文件、空忽略项、匹配位于文本末尾时可能触发的 `index out of bounds`。
+- smoke 增加空忽略项与首尾 `/`、`./` 规范化、无扩展名文件索引、文本末尾匹配片段等回归覆盖。
+- 版本号提升到 `0.4.0`；README 增加自定义忽略用法与边界说明。
+
 ## 0.3.0
 
 - 发布流水线：新增 GitHub Actions Release 工作流，tag 推送时构建 Windows amd64 可执行文件与 MSI（自动写 PATH）、Linux amd64/arm64 二进制、deb（wrapper 安装到 `/usr/local/bin/findfast`，UI 在 `/usr/share/findfast/ui`）与 tar.gz；Windows/Linux 均运行 CBE 与解释器 smoke。

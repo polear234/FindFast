@@ -446,6 +446,9 @@ input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(15, 118, 1
                     </div>
                     <div class="field-help">忽略 .git、node_modules、dist、build 等目录；单个文件上限 1 MB。</div>
                     <div class="field-help"><label style="display:flex;align-items:center;gap:8px;cursor:pointer;"><input type="checkbox" id="incrementalInput" /> 增量重建（同路径同大小复用已缓存文本）</label></div>
+                    <label class="field-label" for="ignoreInput" style="margin-top:10px;">额外忽略目录 / 文件</label>
+                    <input class="field selectable-body" id="ignoreInput" type="text" spellcheck="false" autocomplete="off" placeholder="例如 logs、tmp/private（逗号分隔，可留空）" />
+                    <div class="field-help">按名称或相对路径精确跳过，不支持通配符；建立索引时生效。</div>
                   </div>
                   <div>
                     <label class="field-label" for="searchInput">搜索关键词</label>
@@ -754,6 +757,9 @@ function kindLabel(kind) {
   if (kind === "content") return "内容匹配";
   return "文件";
 }
+function parseIgnoreList() {
+  return $("ignoreInput").value.split(",").map((s) => s.trim()).filter(Boolean);
+}
 function renderStats() {
   $("installedBig").textContent = String(state.files);
   $("repoCount").textContent = String(state.searchable);
@@ -836,7 +842,7 @@ async function buildIndex() {
     const data = await api("/api/index", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ root, max_size: 1048576, incremental: $("incrementalInput").checked })
+      body: JSON.stringify({ root, max_size: 1048576, incremental: $("incrementalInput").checked, ignore: parseIgnoreList() })
     });
     state.root = data.root;
     state.built = true;
@@ -998,6 +1004,7 @@ async function loadHealth() {
     state.savedAt = data.saved_at || 0;
     $("appVersion").textContent = data.version;
     $("rootInput").value = state.root;
+    $("ignoreInput").value = (data.ignore || []).join(", ");
     renderStats();
     setService(true, "本地服务已连接");
     if (state.built) {

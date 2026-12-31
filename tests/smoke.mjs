@@ -115,7 +115,7 @@ function runCli(args) {
 try {
   const health0 = await waitForServer();
   assert(health0.ok && health0.app === "findfast", "health check failed: " + JSON.stringify(health0));
-  assert(health0.version === "0.3.0", "version mismatch: " + health0.version);
+  assert(health0.version === "0.4.0", "version mismatch: " + health0.version);
   assert(health0.indexed === false && health0.files === 0, "fresh server should have no index");
   assert(health0.loaded_from_disk === false && health0.load_error === "", "fresh server should have no load error: " + JSON.stringify(health0));
   assert(path.resolve(health0.index_path) === path.resolve(indexPath), "index_path mismatch: " + health0.index_path);
@@ -124,6 +124,7 @@ try {
   const page = await (await fetch(base + "/")).text();
   assert(page.includes("<title>FindFast"), "UI page not served");
   assert(page.includes("LOCAL FILE SEARCH"), "UI marker missing");
+  assert(page.includes("ignoreInput"), "UI custom ignore field missing");
 
   const beforeIndex = await post("/api/search", { q: "needle" });
   assert(beforeIndex.ok === false && /还没有索引/.test(beforeIndex.error || ""), "search before index should fail: " + JSON.stringify(beforeIndex));
@@ -229,6 +230,36 @@ try {
   const recovered = await post("/api/index", { root: dataDir, max_size: 500 });
   assert(recovered.ok && recovered.saved === true && recovered.files === 5, "recovery index failed: " + JSON.stringify(recovered));
 
+  // Custom ignore rules: names and relative paths, API validation and restart persistence.
+  const ignoreData = path.join(tmpRoot, "ignore-data");
+  fs.mkdirSync(path.join(ignoreData, "cache"), { recursive: true });
+  fs.mkdirSync(path.join(ignoreData, "logs"), { recursive: true });
+  fs.mkdirSync(path.join(ignoreData, "nested"), { recursive: true });
+  fs.writeFileSync(path.join(ignoreData, "keep.txt"), "needle keep\n");
+  fs.writeFileSync(path.join(ignoreData, "cache", "cached.txt"), "needle cache\n");
+  fs.writeFileSync(path.join(ignoreData, "logs", "out.txt"), "needle logs\n");
+  fs.writeFileSync(path.join(ignoreData, "nested", "skip.txt"), "needle nested\n");
+  fs.writeFileSync(path.join(ignoreData, "README"), "tailmark");
+  const ignoredIdx = await post("/api/index", { root: ignoreData, max_size: 500, ignore: ["", "/cache/", "./nested/skip.txt"] });
+  assert(ignoredIdx.ok && ignoredIdx.files === 3 && ignoredIdx.searchable === 3 && ignoredIdx.ignore.length === 2 && ignoredIdx.ignore[0] === "cache" && ignoredIdx.ignore[1] === "nested/skip.txt", "custom ignore index mismatch: " + JSON.stringify(ignoredIdx));
+  const ignoreSearch = await post("/api/search", { q: "needle", mode: "content" });
+  assert(ignoreSearch.ok && ignoreSearch.total === 2 && ignoreSearch.results.some((r) => r.rel === "keep.txt") && ignoreSearch.results.some((r) => r.rel === "logs/out.txt"), "custom ignore search mismatch: " + JSON.stringify(ignoreSearch));
+  const tailSearch = await post("/api/search", { q: "tailmark", mode: "content" });
+  assert(tailSearch.ok && tailSearch.total === 1 && tailSearch.results[0].rel === "README" && tailSearch.results[0].snippet === "tailmark", "extensionless file / end-of-text snippet mismatch: " + JSON.stringify(tailSearch));
+  const ignoreHealth = await getJson("/api/health");
+  assert(ignoreHealth.ignore.length === 2 && ignoreHealth.files === 3, "custom ignore health mismatch: " + JSON.stringify(ignoreHealth));
+  const badIgnoreType = await post("/api/index", { root: ignoreData, ignore: "cache" });
+  assert(badIgnoreType.ok === false && /ignore/.test(badIgnoreType.error || ""), "invalid ignore type should fail: " + JSON.stringify(badIgnoreType));
+  const badIgnoreItem = await post("/api/index", { root: ignoreData, ignore: [1] });
+  assert(badIgnoreItem.ok === false && /ignore/.test(badIgnoreItem.error || ""), "invalid ignore item should fail: " + JSON.stringify(badIgnoreItem));
+  server.kill();
+  await sleep(300);
+  server = spawnServer();
+  const health4 = await waitForServer();
+  assert(health4.indexed === true && health4.files === 3 && health4.ignore.length === 2 && health4.ignore[1] === "nested/skip.txt", "custom ignore restart mismatch: " + JSON.stringify(health4));
+  const ignoreSearch2 = await post("/api/search", { q: "needle", mode: "content" });
+  assert(ignoreSearch2.ok && ignoreSearch2.total === 2, "custom ignore search after restart mismatch");
+
   // CLI: one-shot index / search / preview with a separate index file.
   const cliData = path.join(tmpRoot, "cli-data");
   fs.mkdirSync(path.join(cliData, "docs"), { recursive: true });
@@ -239,7 +270,7 @@ try {
   fs.writeFileSync(path.join(cliData, "big.txt"), "x".repeat(2000));
   const cliIndex = path.join(tmpRoot, "cli-index.json");
   const cliVersion = runCli(["--version"]);
-  assert(cliVersion.status === 0 && (cliVersion.stdout || "").includes("findfast 0.3.0"), "CLI --version failed: " + JSON.stringify(cliVersion));
+  assert(cliVersion.status === 0 && (cliVersion.stdout || "").includes("findfast 0.4.0"), "CLI --version failed: " + JSON.stringify(cliVersion));
   const cliHelp = runCli(["--help"]);
   assert(cliHelp.status === 0 && (cliHelp.stdout || "").includes("findfast index") && (cliHelp.stdout || "").includes("FINDFAST_ARGS"), "CLI --help failed: " + JSON.stringify(cliHelp));
   let cli = runCli(["index", cliData, "--index", cliIndex, "--max-size", "500"]);
@@ -262,12 +293,20 @@ try {
   assert(cli.status === 0 && (cli.stdout || "").includes("notes.txt") && (cli.stdout || "").includes("找到 1 个结果"), "CLI changed search failed: " + JSON.stringify(cli));
   const cliNoIndex = runCli(["search", "needle", "--index", path.join(tmpRoot, "missing-index.json")]);
   assert(cliNoIndex.status !== 0, "CLI search without index should fail: " + JSON.stringify(cliNoIndex));
+  fs.mkdirSync(path.join(cliData, "cache"), { recursive: true });
+  fs.writeFileSync(path.join(cliData, "cache", "cached.txt"), "needle cached\n");
+  cli = runCli(["index", cliData, "--index", cliIndex, "--max-size", "500", "--ignore", "cache"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("文件: 3") && (cli.stdout || "").includes("忽略: cache"), "CLI ignore index failed: " + JSON.stringify(cli));
+  cli = runCli(["search", "needle", "--index", cliIndex, "--mode", "content"]);
+  assert(cli.status === 0 && (cli.stdout || "").includes("找到 2 个结果") && !(cli.stdout || "").includes("cached.txt"), "CLI ignore search mismatch: " + JSON.stringify(cli));
+  const cliBadIgnore = runCli(["index", cliData, "--ignore"]);
+  assert(cliBadIgnore.status !== 0, "CLI --ignore without value should fail: " + JSON.stringify(cliBadIgnore));
   const cliBadDir = runCli(["index", path.join(tmpRoot, "no-such-dir"), "--index", cliIndex]);
   assert(cliBadDir.status !== 0, "CLI index of missing dir should fail: " + JSON.stringify(cliBadDir));
   const cliBadCmd = runCli(["nope"]);
   assert(cliBadCmd.status !== 0, "CLI unknown command should fail: " + JSON.stringify(cliBadCmd));
 
-  console.log(`PASS findfast smoke [${mode}]: health/ui/index/stats/search-name/search-content/case/ext/limit/empty/chinese/binary/ignored/preview/errors/persistence/incremental/restart/corrupt-fallback/cli`);
+  console.log(`PASS findfast smoke [${mode}]: health/ui/index/stats/search-name/search-content/case/ext/limit/empty/chinese/binary/ignored/preview/errors/persistence/incremental/restart/corrupt-fallback/custom-ignore/cli`);
   console.log("root=" + dataDir);
 } catch (err) {
   console.error("FAIL findfast smoke [" + mode + "]: " + err.message);

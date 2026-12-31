@@ -5,7 +5,7 @@
 //   chpp cbe findfast.chpp -o findfast.exe
 //   打开 http://localhost:8791
 //   findfast.exe --help
-//   findfast.exe index ./docs --index ./docs-index.json
+//   findfast.exe index ./docs --index ./docs-index.json [--ignore cache,tmp/private]
 //
 // 环境变量：
 //   FINDFAST_PORT   监听端口，默认 8791
@@ -14,6 +14,7 @@
 //
 // 增量重建只看 路径 + 大小 + 是否文本；同大小改内容它看不出来，
 // 想抓这种改动就取消 incremental 全量扫。没 mtime 可用，先将就。
+// 自定义忽略规则按名称或相对路径精确匹配，不支持通配符。
 
 import "server"
 import "json"
@@ -22,7 +23,7 @@ import "os"
 import "crypto"
 import "ffi"
 
-const APP_VERSION = "0.3.0"
+const APP_VERSION = "0.4.0"
 const DEFAULT_PORT = 8791
 const DEFAULT_MAX_SIZE = 1048576
 const DEFAULT_INDEX_FILE = "findfast-index.json"
@@ -42,7 +43,8 @@ make STATE = {
     "saved": false,
     "save_error": "",
     "load_error": "",
-    "index_override": ""
+    "index_override": "",
+    "ignore": []
 }
 
 // ── CLI 参数读取 ─────────────────────────────────────────────
@@ -137,14 +139,16 @@ fn cliArgs() {
         return splitWinArgs(envArgs)
     }
     make raw = rawArgs()
-    if len(raw) >= 3 && raw[1] == "run" && fs.base(raw[0]).lower().contains("chpp") {
-        make out = []
-        make i = 3
-        while i < len(raw) {
-            out.push(raw[i])
-            i = i + 1
+    if len(raw) >= 3 {
+        if raw[1] == "run" && fs.base(raw[0]).lower().contains("chpp") {
+            make out = []
+            make i = 3
+            while i < len(raw) {
+                out.push(raw[i])
+                i = i + 1
+            }
+            return out
         }
-        return out
     }
     make out = []
     make i = 1
@@ -155,13 +159,78 @@ fn cliArgs() {
     return out
 }
 
+fn cleanIgnoreEntry(value) {
+    make s = str(value).trim().replace("\\", "/").lower()
+    while s.indexOf("./") == 0 {
+        s = s[2:]
+    }
+    while len(s) > 0 {
+        if s[0] != "/" {
+            break
+        }
+        s = s[1:]
+    }
+    while len(s) > 0 {
+        if s[len(s) - 1] != "/" {
+            break
+        }
+        s = s[0:len(s) - 1]
+    }
+    return s
+}
+
+fn normalizeIgnoreList(raw) {
+    make out = []
+    if raw == nil {
+        return out
+    }
+    if type(raw) != "ARRAY" {
+        throw "ignore 必须是字符串数组"
+    }
+    for item in raw {
+        if type(item) != "STRING" {
+            throw "ignore 必须是字符串数组"
+        }
+        make s = cleanIgnoreEntry(item)
+        if len(s) > 0 && !out.contains(s) {
+            out.push(s)
+        }
+    }
+    return out
+}
+
+fn ignoreListFromText(text) {
+    make out = []
+    for part in str(text).split(",") {
+        make s = cleanIgnoreEntry(part)
+        if len(s) > 0 && !out.contains(s) {
+            out.push(s)
+        }
+    }
+    return out
+}
+
+fn ignoredByRules(rel, name, rules) {
+    if len(rules) == 0 {
+        return false
+    }
+    make lowName = str(name).lower()
+    make lowRel = str(rel).lower()
+    for rule in rules {
+        if lowName == rule || lowRel == rule || lowRel.indexOf(rule + "/") == 0 {
+            return true
+        }
+    }
+    return false
+}
+
 fn parseCli(argv) {
-    make opts = {"max_size": DEFAULT_MAX_SIZE, "incremental": false, "mode": "all", "ext": "", "limit": 100, "line": 1, "index": ""}
+    make opts = {"max_size": DEFAULT_MAX_SIZE, "incremental": false, "mode": "all", "ext": "", "limit": 100, "line": 1, "index": "", "ignore": []}
     make rest = []
     make i = 0
     while i < len(argv) {
         make a = str(argv[i])
-        if a == "--index" || a == "--max-size" || a == "--mode" || a == "--ext" || a == "--limit" || a == "--line" {
+        if a == "--index" || a == "--max-size" || a == "--mode" || a == "--ext" || a == "--limit" || a == "--line" || a == "--ignore" {
             if i + 1 >= len(argv) {
                 throw "缺少 " + a + " 的值"
             }
@@ -183,6 +252,13 @@ fn parseCli(argv) {
                     opts["limit"] = int(v)
                 } catch (e) {
                     throw "--limit 必须是整数"
+                }
+            } else if a == "--ignore" {
+                make parsed = ignoreListFromText(v)
+                for rule in parsed {
+                    if !opts["ignore"].contains(rule) {
+                        opts["ignore"].push(rule)
+                    }
                 }
             } else {
                 try {
@@ -279,14 +355,16 @@ fn ignoredDir(name) {
 
 fn binaryExt(ext) {
     make low = str(ext).lower()
-    if len(low) > 0 && low[0] == "." {
-        low = low[1:]
+    if len(low) > 0 {
+        if low[0] == "." {
+            low = low[1:]
+        }
     }
     make list = ["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf", "zip", "gz", "tgz", "7z", "rar", "exe", "dll", "so", "dylib", "bin", "chm", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "mov", "avi", "sqlite", "db", "class", "jar", "apk", "wasm"]
     return list.contains(low)
 }
 
-fn walkFiles(dir, rel, out, stats, maxSize, oldMap, incremental) {
+fn walkFiles(dir, rel, out, stats, maxSize, oldMap, incremental, extraIgnore) {
     make names = fs.list(dir)
     for name in names {
         make childRel = name
@@ -294,11 +372,12 @@ fn walkFiles(dir, rel, out, stats, maxSize, oldMap, incremental) {
             childRel = rel + "/" + name
         }
         make full = fs.join(dir, name)
+        make skipCustom = ignoredByRules(childRel, name, extraIgnore)
         if fs.isDir(full) {
-            if !ignoredDir(name) {
-                walkFiles(full, childRel, out, stats, maxSize, oldMap, incremental)
+            if !ignoredDir(name) && !skipCustom {
+                walkFiles(full, childRel, out, stats, maxSize, oldMap, incremental, extraIgnore)
             }
-        } else if fs.abs(full) != fs.abs(indexPath()) {
+        } else if !skipCustom && fs.abs(full) != fs.abs(indexPath()) {
             make size = 0
             make okSize = true
             try {
@@ -312,8 +391,10 @@ fn walkFiles(dir, rel, out, stats, maxSize, oldMap, incremental) {
                     stats["skipped"] = stats["skipped"] + 1
                 } else {
                     make ext = fs.ext(name).lower()
-                    if len(ext) > 0 && ext[0] == "." {
-                        ext = ext[1:]
+                    if len(ext) > 0 {
+                        if ext[0] == "." {
+                            ext = ext[1:]
+                        }
                     }
                     make textOK = !binaryExt(ext)
                     make old = nil
@@ -377,7 +458,8 @@ fn saveIndex() {
             "skipped": STATE["skipped"],
             "binary": STATE["binary"],
             "errors": STATE["errors"],
-            "took_ms": STATE["took_ms"]
+            "took_ms": STATE["took_ms"],
+            "ignore": STATE["ignore"]
         }
         fs.write(path, json.stringify(doc))
         STATE["saved_at"] = doc["saved_at"]
@@ -404,8 +486,13 @@ fn loadSavedIndex() {
             if doc["root"] == nil || doc["files"] == nil || type(doc["files"]) != "ARRAY" {
                 throw "索引文件缺少 root 或 files"
             }
+            make savedIgnore = []
+            if doc["ignore"] != nil {
+                savedIgnore = normalizeIgnoreList(doc["ignore"])
+            }
             STATE["root"] = str(doc["root"])
             STATE["files"] = doc["files"]
+            STATE["ignore"] = savedIgnore
             STATE["skipped"] = intOr(doc["skipped"], 0)
             STATE["binary"] = intOr(doc["binary"], 0)
             STATE["errors"] = intOr(doc["errors"], 0)
@@ -425,7 +512,7 @@ fn loadSavedIndex() {
     }
 }
 
-fn buildIndex(root, maxSize, incremental) {
+fn buildIndex(root, maxSize, incremental, extraIgnore) {
     if type(root) != "STRING" || len(str(root)) == 0 {
         throw "搜索目录不能为空"
     }
@@ -435,6 +522,7 @@ fn buildIndex(root, maxSize, incremental) {
     make absRoot = fs.abs(root)
     make entries = []
     make stats = {"skipped": 0, "binary": 0, "errors": 0, "reused": 0, "read": 0}
+    make rules = normalizeIgnoreList(extraIgnore)
     // 不能用 {} 字面量：这语言里 {} 会被当成空数组（历史包袱），
     // 只能拿 json.parse 凑个空字典。真他娘的别扭。
     make oldMap = json.parse("{}")
@@ -444,7 +532,7 @@ fn buildIndex(root, maxSize, incremental) {
         }
     }
     make t0 = now()
-    walkFiles(absRoot, "", entries, stats, maxSize, oldMap, incremental)
+    walkFiles(absRoot, "", entries, stats, maxSize, oldMap, incremental, rules)
     make took = (now() - t0) * 1000
     make searchable = 0
     make totalBytes = 0
@@ -465,6 +553,7 @@ fn buildIndex(root, maxSize, incremental) {
     STATE["read"] = stats["read"]
     STATE["loaded_from_disk"] = false
     STATE["load_error"] = ""
+    STATE["ignore"] = rules
     saveIndex()
     return {
         "ok": true,
@@ -481,7 +570,8 @@ fn buildIndex(root, maxSize, incremental) {
         "saved": STATE["saved"],
         "save_error": STATE["save_error"],
         "index_path": fs.abs(indexPath()),
-        "saved_at": STATE["saved_at"]
+        "saved_at": STATE["saved_at"],
+        "ignore": rules
     }
 }
 
@@ -499,11 +589,17 @@ fn lineNumberAt(text, idx) {
 
 fn snippetAt(text, idx, needleLen) {
     make start = idx
-    while start > 0 && text[start - 1] != "\n" {
+    while start > 0 {
+        if text[start - 1] == "\n" {
+            break
+        }
         start = start - 1
     }
     make end = idx
-    while end < len(text) && text[end] != "\n" {
+    while end < len(text) {
+        if text[end] == "\n" {
+            break
+        }
         end = end + 1
     }
     make lineText = text[start:end].trim()
@@ -543,8 +639,10 @@ fn searchIndex(query, mode, ext, limit) {
         throw "搜索模式只能是 all / name / content"
     }
     make filterExt = str(ext).trim().lower()
-    if len(filterExt) > 0 && filterExt[0] == "." {
-        filterExt = filterExt[1:]
+    if len(filterExt) > 0 {
+        if filterExt[0] == "." {
+            filterExt = filterExt[1:]
+        }
     }
     make maxResults = 100
     if limit > 0 {
@@ -658,7 +756,7 @@ fn cliHelp() {
     print("")
     print("用法:")
     print("  findfast                              启动本地 Web 搜索服务")
-    print("  findfast index <目录> [--max-size N] [--incremental]")
+    print("  findfast index <目录> [--max-size N] [--incremental] [--ignore 名称,路径]")
     print("  findfast search [关键词] [--mode all|name|content] [--ext 扩展名] [--limit N]")
     print("  findfast preview <路径> [--line N]")
     print("  findfast --version")
@@ -666,6 +764,7 @@ fn cliHelp() {
     print("")
     print("选项:")
     print("  --index <文件>     索引文件路径（默认 FINDFAST_INDEX 或 findfast-index.json）")
+    print("  --ignore <列表>    额外忽略的名称或相对路径，逗号分隔，可重复（不支持通配符）")
     print("")
     print("环境变量: FINDFAST_PORT / FINDFAST_UI / FINDFAST_ROOT / FINDFAST_INDEX")
     print("解释器下可用 FINDFAST_ARGS=\"index ./docs\" 传入参数。")
@@ -694,10 +793,20 @@ fn cmdIndex(root, opts) {
     if maxSize > 33554432 {
         maxSize = 33554432
     }
-    make res = buildIndex(root, maxSize, bool(opts["incremental"]))
+    make res = buildIndex(root, maxSize, bool(opts["incremental"]), opts["ignore"])
     print("已索引 " + str(res["root"]))
     print("  文件: " + str(res["files"]) + "，可搜索: " + str(res["searchable"]) + "，跳过: " + str(res["skipped"]) + "，二进制: " + str(res["binary"]) + "，错误: " + str(res["errors"]))
     print("  复用: " + str(res["reused"]) + "，读取: " + str(res["read"]))
+    make ignoreText = ""
+    for rule in res["ignore"] {
+        if len(ignoreText) > 0 {
+            ignoreText = ignoreText + ", "
+        }
+        ignoreText = ignoreText + str(rule)
+    }
+    if len(ignoreText) > 0 {
+        print("  忽略: " + ignoreText)
+    }
     print("  索引文件: " + str(res["index_path"]))
 }
 
@@ -759,7 +868,8 @@ server.getx("/api/health", fn(ctx) {
         "save_error": STATE["save_error"],
         "load_error": STATE["load_error"],
         "saved_at": STATE["saved_at"],
-        "index_path": fs.abs(indexPath())
+        "index_path": fs.abs(indexPath()),
+        "ignore": STATE["ignore"]
     })
 })
 
@@ -794,8 +904,16 @@ server.postx("/api/index", fn(ctx) {
             return apiErr(400, "incremental 必须是布尔值")
         }
     }
+    make extraIgnore = []
+    if body["ignore"] != nil {
+        try {
+            extraIgnore = normalizeIgnoreList(body["ignore"])
+        } catch (e) {
+            return apiErr(400, str(e))
+        }
+    }
     try {
-        return apiOk(buildIndex(root, maxSize, incremental))
+        return apiOk(buildIndex(root, maxSize, incremental, extraIgnore))
     } catch (e) {
         return apiErr(500, str(e))
     }
